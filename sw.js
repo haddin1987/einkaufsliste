@@ -1,5 +1,5 @@
 // Service Worker: hält die App offline bereit und erkennt neue Versionen auf dem Server.
-const C = 'einkauf-v9';
+const C = 'einkauf-v10';
 const FILES = ['./', './index.html', './sync.js', './fb.js', './firebase-config.js', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -720,6 +720,18 @@ function openDishEditor(dish, onSaved, onDeleted){
 }
 
 // ---- Einstellungen ----
+function renameCat(c){
+  const n = (prompt('Neuer Name für „'+c+'“:', c) || '').trim();
+  if(!n || n===c) return false;
+  if(S.cats.includes(n)){ alert('Die Kategorie „'+n+'“ gibt es schon.'); return false; }
+  const fix = x => { if(x.cat===c) x.cat = n; };
+  S.cats = S.cats.map(x=>x===c ? n : x);
+  S.markets.forEach(m=>{ m.order = m.order.map(x=>x===c ? n : x); });
+  S.lists.forEach(l=>{ l.items.forEach(fix); l.history.forEach(fix); });
+  S.dishes.forEach(d=>d.ingr.forEach(fix));
+  save(); toast('Umbenannt in „'+n+'“');
+  return true;
+}
 function openSettings(){
   const ov = h('div',{class:'ov',onclick:e=>{ if(e.target===ov) close(); }});
   const close = () => { ov.remove(); settingsRedraw=null; if(mode==='add') buildAdd(); render(); };
@@ -752,6 +764,7 @@ function openSettings(){
         h('button',{disabled:S.markets.length<2,onclick:()=>{ if(confirm('„'+mk().name+'“ löschen?')){ S.markets=S.markets.filter(m=>m.id!==mk().id); S.market=S.markets[0].id; save(); draw(); } }},'Löschen')),
       h('div',{class:'lbl'},'Reihenfolge in „'+mk().name+'“ (oben = zuerst im Laden)'),
       ord.map((c,i)=>h('div',{class:'crow'}, h('span',{class:'nm'},c),
+        h('button',{disabled:c==='Sonstiges','aria-label':'Kategorie umbenennen',onclick:()=>{ if(renameCat(c)) draw(); }},'✎'),
         h('button',{disabled:i===0,'aria-label':'Nach oben',onclick:()=>move(i,-1)},'▲'),
         h('button',{disabled:i===ord.length-1,'aria-label':'Nach unten',onclick:()=>move(i,1)},'▼'),
         h('button',{class:'del',disabled:c==='Sonstiges','aria-label':'Kategorie löschen',onclick:()=>{
