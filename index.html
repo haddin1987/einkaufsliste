@@ -106,6 +106,9 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .dadd{width:38px;height:32px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:20px;line-height:1;cursor:pointer;color:var(--accent);font-weight:700}
 .meal{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin:0 0 6px;cursor:pointer}
 .meal small,.muted{color:var(--muted);font-size:13px;white-space:nowrap}
+.meal .nm{flex:1}
+.slot{flex:none;width:52px;color:var(--muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+.chips.seg .chip{flex:1;align-items:center}
 .none{margin:0 0 6px;color:var(--muted);font-size:14px;padding-left:2px}
 .ing{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:6px;cursor:pointer;flex-wrap:wrap}
 .ing input{width:20px;height:20px;accent-color:var(--accent);flex:none;margin:0}
@@ -387,6 +390,13 @@ function pickCat(item){
 // ---- Essensplan ----
 const DAYS = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
 const low = s => (s||'').trim().toLowerCase();
+const SLOTS = ['Früh','Mittag','Abend'];
+let lastSlot = 2;
+const slotOrd = m => m.slot==null ? 3 : m.slot;
+function slotPicker(get, set){
+  const bs = SLOTS.map((n,i)=>h('button',{class:'chip'+(get()===i?' on':''),onclick:()=>{ set(i); bs.forEach((b,j)=>b.classList.toggle('on', j===i)); }}, n));
+  return h('div',{class:'chips seg'}, bs);
+}
 function openSheet(build){
   const ov = h('div',{class:'ov',onclick:e=>{ if(e.target===ov) close(); }});
   const close = () => ov.remove();
@@ -405,40 +415,43 @@ function renderMeals(){
     h('button',{class:'lnk',onclick:openDishes},'Gerichte verwalten'),
     h('button',{class:'lnk',disabled:!S.meals.length,onclick:()=>{ if(confirm('Alle Einträge der Woche entfernen?')){ S.meals=[]; save(); render(); } }},'Woche leeren')));
   DAYS.forEach((d,i)=>{
-    const ms = S.meals.filter(m=>m.day===i).sort((a,b)=>(a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
+    const ms = S.meals.filter(m=>m.day===i).sort((a,b)=>slotOrd(a)-slotOrd(b) || (a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
     main.append(h('section',{class:'day'+(i===today?' today':'')},
       h('div',{class:'dayh'}, h('h2',{}, d, i===today? h('span',{},'heute') : null),
         h('button',{class:'dadd','aria-label':d+': Essen eintragen',onclick:()=>openMealAdd(i)},'+')),
       ms.length ? ms.map(m=>{
         const dish = m.dishId && S.dishes.find(x=>x.id===m.dishId);
-        return h('button',{class:'meal',onclick:()=>openMeal(m)}, h('span',{class:'nm'}, dish? dish.name : m.text),
+        return h('button',{class:'meal',onclick:()=>openMeal(m)}, m.slot!=null ? h('span',{class:'slot'}, SLOTS[m.slot]) : null, h('span',{class:'nm'}, dish? dish.name : m.text),
           dish && dish.ingr.length ? h('small',{}, dish.ingr.length+' Zutaten') : null);
       }) : h('p',{class:'none'},'—')));
   });
   main.scrollTop = st;
 }
 function openMealAdd(day){
+  let slot = lastSlot;
+  const add = (d, t) => { lastSlot = slot; addMeal(day, d, t, slot); };
   openSheet(close => {
     const inp = h('input',{type:'text',placeholder:'Gericht oder Freitext …',autocomplete:'off',autocapitalize:'sentences',enterkeyhint:'done'});
-    const take = () => { const t = inp.value.trim(); if(!t) return; const d = S.dishes.find(x=>low(x.name)===low(t)); close(); addMeal(day, d||null, t); };
+    const take = () => { const t = inp.value.trim(); if(!t) return; const d = S.dishes.find(x=>low(x.name)===low(t)); close(); add(d||null, t); };
     inp.addEventListener('keydown', e=>{ if(e.key==='Enter') take(); });
     const chips = h('div',{class:'chips'});
     const fill = () => {
       const f = low(inp.value);
       const ds = S.dishes.filter(d=>!f || low(d.name).includes(f)).sort((a,b)=>a.name.localeCompare(b.name,'de'));
-      chips.replaceChildren(...(ds.length ? ds.map(d=>h('button',{class:'chip',onclick:()=>{ close(); addMeal(day, d); }}, d.name,
+      chips.replaceChildren(...(ds.length ? ds.map(d=>h('button',{class:'chip',onclick:()=>{ close(); add(d); }}, d.name,
           h('small',{}, d.ingr.length ? d.ingr.length+' Zutaten' : 'ohne Zutaten')))
         : [h('p',{class:'empty small'}, S.dishes.length ? 'Kein passendes Gericht. „Eintragen“ übernimmt den Text als Freitext.' : 'Noch keine Gerichte angelegt.')]));
     };
     inp.addEventListener('input', fill); fill();
     return [h('div',{class:'sh'}, h('h3',{},DAYS[day]), h('button',{onclick:close},'Abbrechen')),
+      slotPicker(()=>slot, v=>{ slot = v; }),
       h('div',{class:'newc'}, inp, h('button',{class:'btn',onclick:take},'Eintragen')),
       h('div',{class:'lbl'},'Gerichte'), chips,
-      h('div',{class:'btns'}, h('button',{onclick:()=>{ const t=inp.value.trim(); close(); openDishEditor({name:t}, d=>addMeal(day, d)); }},'+ Neues Gericht'))];
+      h('div',{class:'btns'}, h('button',{onclick:()=>{ const t=inp.value.trim(); close(); openDishEditor({name:t}, d=>add(d)); }},'+ Neues Gericht'))];
   });
 }
-function addMeal(day, dish, text){
-  S.meals.push({id:uid(), day, text: dish ? dish.name : text, dishId: dish ? dish.id : null, t: Date.now()});
+function addMeal(day, dish, text, slot){
+  S.meals.push({id:uid(), day, slot: slot==null ? null : slot, text: dish ? dish.name : text, dishId: dish ? dish.id : null, t: Date.now()});
   save(); render();
   if(dish && dish.ingr.length) askIngredients(dish); else toast('Eingetragen');
 }
@@ -499,6 +512,8 @@ function openMeal(m){
     }
     out.push(h('div',{class:'lbl'},'Tag'),
       h('select',{onchange:e=>{ m.day = +e.target.value; save(); render(); }}, DAYS.map((d,i)=>h('option',{value:i,selected:i===m.day},d))),
+      h('div',{class:'lbl'},'Tageszeit'),
+      slotPicker(()=>m.slot, v=>{ m.slot = v; save(); render(); }),
       h('div',{class:'btns'}, h('button',{class:'danger',onclick:()=>{ S.meals = S.meals.filter(x=>x!==m); save(); render(); close(); }},'Aus dem Plan entfernen')));
     return out;
   });

@@ -37,7 +37,7 @@
       m.set('dish:' + d.id, { name: d.name, ingr: (d.ingr || []).map(function (g) { return { name: g.name, qty: g.qty || '', cat: g.cat }; }) });
     });
     (S.meals || []).forEach(function (x) {
-      m.set('meal:' + x.id, { day: x.day, text: x.text, dishId: x.dishId || null, t: x.t || 0 });
+      m.set('meal:' + x.id, { day: x.day, slot: x.slot == null ? null : x.slot, text: x.text, dishId: x.dishId || null, t: x.t || 0 });
     });
     return m;
   }
