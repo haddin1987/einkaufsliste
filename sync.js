@@ -30,7 +30,7 @@
         m.set('item:' + l.id + ':' + i.id, { name: i.name, cat: i.cat, qty: i.qty || '', doneAt: i.doneAt || null, t: i.t || 0 });
       });
       l.history.forEach(function (x) {
-        m.set('hist:' + l.id + ':' + x.name.toLowerCase(), { name: x.name, cat: x.cat, qty: x.qty || '', last: x.last || 0 });
+        m.set('hist:' + l.id + ':' + x.name.toLowerCase(), { name: x.name, cat: x.cat, qty: x.qty || '', last: x.last || 0, n: x.n || 0 });
       });
     });
     (S.dishes || []).forEach(function (d) {

@@ -269,8 +269,8 @@ function addItem(name, cat, qty=''){
   if(ex){ if(ex.doneAt) ex.doneAt = null; if(qty) ex.qty = qty; }
   else S.items.push({id:uid(), name, cat, qty, doneAt:null, t:Date.now()});
   const hs = S.history.find(x=>x.name.toLowerCase()===low);
-  if(hs){ hs.cat = cat; hs.last = Date.now(); hs.name = name; hs.qty = qty; }
-  else S.history.push({name, cat, qty, last:Date.now()});
+  if(hs){ hs.cat = cat; hs.last = Date.now(); hs.name = name; hs.qty = qty; hs.n = (hs.n||0)+1; }
+  else S.history.push({name, cat, qty, last:Date.now(), n:1});
   S.history.sort((a,b)=>b.last-a.last); S.history = S.history.slice(0,200);
   save(); schedulePurge(); return true;
 }
@@ -331,19 +331,35 @@ function buildAdd(){
   main.append(
     h('div',{class:'addbox'}, h('div',{class:'addrow'}, inp, qty), h('div',{class:'addrow'}, sel, h('button',{class:'btn',onclick:go},'Hinzufügen'))),
     h('div',{class:'subrow'},h('h3',{class:'sub'},'Zuletzt verwendet'),editBtn),
-    h('div',{id:'chips',class:'chips'}));
+    h('div',{id:'chips'}));
 }
 function refreshChips(){
   const box = $('#chips'); if(!box) return;
   const q = ($('#inp')?.value||'').trim().toLowerCase();
   const open = new Set(S.items.filter(i=>!i.doneAt).map(i=>i.name.toLowerCase()));
   const rank = n => chipOrder.indexOf(n.toLowerCase());
-  const list = S.history.filter(x=>!q || x.name.toLowerCase().includes(q)).sort((a,b)=>rank(a.name)-rank(b.name)).slice(0,60);
-  if(!list.length){ box.replaceChildren(h('p',{class:'empty small'}, S.history.length ? 'Kein Treffer. Mit „Hinzufügen“ neu anlegen.' : 'Noch nichts verwendet.')); return; }
-  box.replaceChildren(...list.map(x=>{
+  const byRank = (a,b)=>rank(a.name)-rank(b.name);
+  if(q){
+    const list = S.history.filter(x=>x.name.toLowerCase().includes(q)).sort(byRank).slice(0,60);
+    box.replaceChildren(list.length ? h('div',{class:'chips'}, list.map(x=>chip(x, true))) : h('p',{class:'empty small'},'Kein Treffer. Mit „Hinzufügen“ neu anlegen.'));
+    return;
+  }
+  if(!S.history.length){ box.replaceChildren(h('p',{class:'empty small'},'Noch nichts verwendet.')); return; }
+  // Oben: zuletzt (letzte 30 Tage) und häufig verwendet, je max. 12; darunter alles nach Kategorie (Ladenreihenfolge) und alphabetisch
+  const recent = S.history.filter(x=>(x.last||0) > Date.now()-30*864e5).sort(byRank).slice(0,12);
+  const often = S.history.filter(x=>(x.n||0)>=2 && !recent.includes(x)).sort((a,b)=>b.n-a.n || byRank(a,b)).slice(0,12);
+  const cats = orderFor(), groups = new Map(cats.map(c=>[c,[]]));
+  S.history.forEach(x=>groups.get(groups.has(x.cat) ? x.cat : 'Sonstiges').push(x));
+  box.replaceChildren(
+    recent.length ? h('div',{class:'chips'}, recent.map(x=>chip(x, true))) : h('p',{class:'empty small'},'In letzter Zeit nichts verwendet.'),
+    ...(often.length ? [h('h3',{class:'sub'},'Häufig verwendet'), h('div',{class:'chips'}, often.map(x=>chip(x, true)))] : []),
+    h('h3',{class:'sub'},'Alle Artikel'),
+    ...cats.filter(c=>groups.get(c).length).map(c=>[h('div',{class:'lbl'},c),
+      h('div',{class:'chips'}, groups.get(c).sort((a,b)=>a.name.localeCompare(b.name,'de')).map(x=>chip(x, false)))]).flat());
+  function chip(x, showCat){
     const on = open.has(x.name.toLowerCase());
     if(editChips) return h('div',{class:'chip edit'},
-      h('button',{class:'cn',onclick:()=>pickCat(x)}, x.name, h('small',{},x.cat+(x.qty?' · '+x.qty:''))),
+      h('button',{class:'cn',onclick:()=>pickCat(x)}, x.name, h('small',{},[showCat ? x.cat : '', x.qty].filter(Boolean).join(' · ') || ' ')),
       h('button',{class:'x','aria-label':'Aus Verlauf löschen',onclick:()=>{ S.history = S.history.filter(y=>y.name.toLowerCase()!==x.name.toLowerCase()); save(); refreshChips(); }},'✕'));
     const it = on ? S.items.find(i=>i.name.toLowerCase()===x.name.toLowerCase()) : null;
     const q = it ? it.qty : x.qty;
@@ -362,8 +378,8 @@ function refreshChips(){
         toast('„'+x.name+'“ hinzugefügt');
       }
       render();
-    }}, (on?'✓ ':'')+x.name, h('small',{},x.cat+(q?' · '+q:'')));
-  }));
+    }}, (on?'✓ ':'')+x.name, (showCat || q) ? h('small',{},[showCat ? x.cat : '', q].filter(Boolean).join(' · ')) : null);
+  }
 }
 
 function moveItem(item, target){
@@ -585,7 +601,7 @@ function addIngredients(list, ingr){
     else if(ex){ ex.doneAt = null; ex.qty = g.qty||''; added++; }
     else { list.items.push({id:uid(), name:g.name, cat, qty:g.qty||'', doneAt:null, t:t+i}); added++; }
     const hs = list.history.find(x=>low(x.name)===low(g.name));
-    if(hs) hs.last = t; else list.history.push({name:g.name, cat, qty:g.qty||'', last:t});
+    if(hs){ hs.last = t; hs.n = (hs.n||0)+1; } else list.history.push({name:g.name, cat, qty:g.qty||'', last:t, n:1});
   });
   list.history.sort((a,b)=>b.last-a.last); list.history = list.history.slice(0,200);
   save(); schedulePurge();
