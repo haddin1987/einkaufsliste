@@ -16,7 +16,7 @@
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   }
 
-  var PRIO = { list: 0, market: 1, cats: 2, item: 3, hist: 4 };
+  var PRIO = { list: 0, market: 1, cats: 2, item: 3, hist: 4, dish: 5, meal: 6 };
 
   function snapshot(S) {
     var m = new Map();
@@ -32,6 +32,12 @@
       l.history.forEach(function (x) {
         m.set('hist:' + l.id + ':' + x.name.toLowerCase(), { name: x.name, cat: x.cat, qty: x.qty || '', last: x.last || 0 });
       });
+    });
+    (S.dishes || []).forEach(function (d) {
+      m.set('dish:' + d.id, { name: d.name, ingr: (d.ingr || []).map(function (g) { return { name: g.name, qty: g.qty || '', cat: g.cat }; }) });
+    });
+    (S.meals || []).forEach(function (x) {
+      m.set('meal:' + x.id, { day: x.day, text: x.text, dishId: x.dishId || null, t: x.t || 0 });
     });
     return m;
   }
@@ -62,6 +68,13 @@
       if (!data) { if (i >= 0 && S.markets.length > 1) S.markets.splice(i, 1); return; }
       if (i >= 0) { S.markets[i].name = data.name; S.markets[i].order = data.order.slice(); }
       else S.markets.push({ id: p.id, name: data.name, order: data.order.slice() });
+      return;
+    }
+    if (p.type === 'dish' || p.type === 'meal') {
+      var arr = p.type === 'dish' ? (S.dishes || (S.dishes = [])) : (S.meals || (S.meals = []));
+      i = arr.findIndex(function (x) { return x.id === p.id; });
+      if (!data) { if (i >= 0) arr.splice(i, 1); return; }
+      if (i >= 0) Object.assign(arr[i], data); else arr.push(Object.assign({ id: p.id }, data));
       return;
     }
     if (p.type === 'list') {

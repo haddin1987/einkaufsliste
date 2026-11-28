@@ -94,6 +94,32 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .note{font-size:14px;color:var(--muted);margin:4px 0}
 #upd{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--accent);color:var(--on-accent);padding:10px 10px 10px 16px;border-radius:14px;z-index:25;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 #upd button{background:var(--on-accent);color:var(--accent);border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer}
+.bar[hidden]{display:none}
+.mtop{display:flex;justify-content:space-between;margin:4px 0 2px}
+.lnk{background:none;border:0;color:var(--accent);font-weight:700;padding:6px 0;cursor:pointer}
+.lnk:disabled{opacity:.35;cursor:default}
+.day{margin:12px 0 0}
+.dayh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.dayh h2{margin:0;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
+.dayh h2 span{background:var(--tag);color:var(--on-tag);border-radius:99px;padding:1px 9px;font-size:12px}
+.day.today .dayh h2{color:var(--accent)}
+.dadd{width:38px;height:32px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:20px;line-height:1;cursor:pointer;color:var(--accent);font-weight:700}
+.meal{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin:0 0 6px;cursor:pointer}
+.meal small,.muted{color:var(--muted);font-size:13px;white-space:nowrap}
+.none{margin:0 0 6px;color:var(--muted);font-size:14px;padding-left:2px}
+.ing{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:6px;cursor:pointer;flex-wrap:wrap}
+.ing input{width:20px;height:20px;accent-color:var(--accent);flex:none;margin:0}
+.ing .nm{flex:1}
+.ing small{flex-basis:100%;padding-left:32px;color:var(--muted);font-size:13px}
+.ingrow{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:6px;display:flex;flex-direction:column;gap:6px}
+.ir1{display:flex;gap:6px}
+.ingrow input,.ingrow select{min-width:0;width:auto;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 10px}
+.ir1 input:first-child{flex:1}
+.ir1 input:nth-child(2){width:30%;flex:none}
+.ingrow .x{flex:none;width:38px;border:1px solid var(--line);background:var(--bg);border-radius:9px;color:var(--danger);cursor:pointer}
+.sheet > input[type=text]{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.btn.full{width:100%;margin-top:14px;padding:13px}
+.btns .danger{color:var(--danger)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -108,6 +134,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 <nav>
   <button id="tl">Einkaufen</button>
   <button id="ta">Hinzufügen</button>
+  <button id="te">Essen</button>
 </nav>
 <div id="toast"></div>
 <script src="firebase-config.js"></script>
@@ -126,6 +153,32 @@ function scaleQty(base, n){
   const num = Math.round(parseFloat(m[1].replace(',','.'))*n*100)/100;
   return String(num).replace('.',',') + (m[2] ? ' '+m[2] : '');
 }
+// Mengen zusammenrechnen: "2" + "1" = "3", "500 g" + "1 kg" = "1,5 kg", Unpassendes wird mit "+" verbunden
+const UNITS = {g:['g',1],gr:['g',1],gramm:['g',1],kg:['g',1000],kilo:['g',1000],ml:['ml',1],cl:['ml',10],l:['ml',1000],liter:['ml',1000]};
+function fmtNum(n){ return String(Math.round(n*100)/100).replace('.',','); }
+function parseQty(s){
+  s = (s||'').trim(); if(!s) return {n:1, key:''};
+  const m = s.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if(!m) return null;
+  const unit = m[2].replace(/^[×x]\s*/,'').trim(), key = unit.toLowerCase().replace(/\.$/,'');
+  const n = parseFloat(m[1].replace(',','.'));
+  if(UNITS[key]) return {n:n*UNITS[key][1], base:UNITS[key][0], key:'#'+UNITS[key][0]};
+  return {n, key, unit};
+}
+function fmtQty(p){
+  if(p.base){ const big = p.n>=1000; return fmtNum(big? p.n/1000 : p.n)+' '+(p.base==='g' ? (big?'kg':'g') : (big?'l':'ml')); }
+  return fmtNum(p.n)+(p.unit? ' '+p.unit : '');
+}
+function sumQty(a, b){
+  a = (a||'').trim(); b = (b||'').trim();
+  const pb = parseQty(b);
+  const parts = a ? a.split(/\s+\+\s+/) : [''];
+  if(pb) for(let i=0;i<parts.length;i++){
+    const pa = parseQty(parts[i]);
+    if(pa && pa.key===pb.key){ parts[i] = fmtQty({n:pa.n+pb.n, base:pa.base, unit:pa.unit||pb.unit}); return parts.filter(Boolean).join(' + '); }
+  }
+  return [a||'1', b||'1'].join(' + ');
+}
 const DEFAULT_CATS = ['Obst & Gemüse','Brot & Backwaren','Milch & Kühlregal','Fleisch & Fisch','Tiefkühl','Vorrat & Konserven','Süßes & Snacks','Getränke','Drogerie','Haushalt','Sonstiges'];
 
 // Lokale Datenschicht (Abgleich mit Firebase läuft über sync.js)
@@ -141,6 +194,8 @@ delete S.items;
 if(S.history){ S.lists.forEach(l=>{ if(!l.history) l.history=JSON.parse(JSON.stringify(S.history)); }); delete S.history; }
 S.lists.forEach(l=>{ if(!l.history) l.history=[]; });
 S.lists.forEach(l=>{ let n=0; l.items.forEach(i=>{ if(i.t==null) i.t=++n; }); });
+if(!S.dishes) S.dishes=[];
+if(!S.meals) S.meals=[];
 const curList = () => S.lists.find(l=>l.id===S.list) || S.lists[0];
 Object.defineProperty(S,'items',{get(){ return curList().items; }, set(v){ curList().items=v; }, enumerable:false, configurable:true});
 Object.defineProperty(S,'history',{get(){ return curList().history; }, set(v){ curList().history=v; }, enumerable:false, configurable:true});
@@ -167,7 +222,7 @@ function h(tag, props={}, ...kids){
     else if(v===true) e.setAttribute(k,'');
     else if(v!==false && v!=null) e.setAttribute(k,v);
   }
-  for(const c of kids.flat()) if(c!=null && c!==false) e.append(c.nodeType ? c : document.createTextNode(c));
+  for(const c of kids.flat(Infinity)) if(c!=null && c!==false) e.append(c.nodeType ? c : document.createTextNode(c));
   return e;
 }
 
@@ -207,6 +262,8 @@ function updateHeader(){
   $('#count').textContent = S.items.filter(i=>!i.doneAt).length + ' offen';
   $('#tl').classList.toggle('on', mode==='list');
   $('#ta').classList.toggle('on', mode==='add');
+  $('#te').classList.toggle('on', mode==='meal');
+  $('.bar').hidden = mode==='meal';
   const sel = $('#mk'); sel.replaceChildren(...S.markets.map(m=>h('option',{value:m.id,selected:m.id===mk().id},m.name)));
   $('#ls').replaceChildren(...S.lists.map(l=>h('option',{value:l.id,selected:l.id===curList().id},l.name)));
   updateSyncBtn();
@@ -214,7 +271,8 @@ function updateHeader(){
 function render(){
   updateHeader();
   if(mode==='list'){ const main=$('#main'), st=main.scrollTop; renderList(); main.scrollTop=st; }
-  else refreshChips();
+  else if(mode==='add') refreshChips();
+  else renderMeals();
 }
 function renderList(){
   const main = $('#main'); main.replaceChildren();
@@ -326,6 +384,172 @@ function pickCat(item){
   document.body.append(ov);
 }
 
+// ---- Essensplan ----
+const DAYS = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+const low = s => (s||'').trim().toLowerCase();
+function openSheet(build){
+  const ov = h('div',{class:'ov',onclick:e=>{ if(e.target===ov) close(); }});
+  const close = () => ov.remove();
+  const draw = () => ov.replaceChildren(h('div',{class:'sheet'}, build(close, draw)));
+  draw(); document.body.append(ov); return close;
+}
+function knownItems(){
+  const m = new Map(), put = x => { if(x.name && !m.has(low(x.name))) m.set(low(x.name), {name:x.name, cat:x.cat}); };
+  S.lists.forEach(l=>l.history.forEach(put)); S.dishes.forEach(d=>d.ingr.forEach(put));
+  return m;
+}
+function renderMeals(){
+  const main = $('#main'), st = main.scrollTop; main.replaceChildren();
+  const today = (new Date().getDay()+6)%7;
+  main.append(h('div',{class:'mtop'},
+    h('button',{class:'lnk',onclick:openDishes},'Gerichte verwalten'),
+    h('button',{class:'lnk',disabled:!S.meals.length,onclick:()=>{ if(confirm('Alle Einträge der Woche entfernen?')){ S.meals=[]; save(); render(); } }},'Woche leeren')));
+  DAYS.forEach((d,i)=>{
+    const ms = S.meals.filter(m=>m.day===i).sort((a,b)=>(a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
+    main.append(h('section',{class:'day'+(i===today?' today':'')},
+      h('div',{class:'dayh'}, h('h2',{}, d, i===today? h('span',{},'heute') : null),
+        h('button',{class:'dadd','aria-label':d+': Essen eintragen',onclick:()=>openMealAdd(i)},'+')),
+      ms.length ? ms.map(m=>{
+        const dish = m.dishId && S.dishes.find(x=>x.id===m.dishId);
+        return h('button',{class:'meal',onclick:()=>openMeal(m)}, h('span',{class:'nm'}, dish? dish.name : m.text),
+          dish && dish.ingr.length ? h('small',{}, dish.ingr.length+' Zutaten') : null);
+      }) : h('p',{class:'none'},'—')));
+  });
+  main.scrollTop = st;
+}
+function openMealAdd(day){
+  openSheet(close => {
+    const inp = h('input',{type:'text',placeholder:'Gericht oder Freitext …',autocomplete:'off',autocapitalize:'sentences',enterkeyhint:'done'});
+    const take = () => { const t = inp.value.trim(); if(!t) return; const d = S.dishes.find(x=>low(x.name)===low(t)); close(); addMeal(day, d||null, t); };
+    inp.addEventListener('keydown', e=>{ if(e.key==='Enter') take(); });
+    const chips = h('div',{class:'chips'});
+    const fill = () => {
+      const f = low(inp.value);
+      const ds = S.dishes.filter(d=>!f || low(d.name).includes(f)).sort((a,b)=>a.name.localeCompare(b.name,'de'));
+      chips.replaceChildren(...(ds.length ? ds.map(d=>h('button',{class:'chip',onclick:()=>{ close(); addMeal(day, d); }}, d.name,
+          h('small',{}, d.ingr.length ? d.ingr.length+' Zutaten' : 'ohne Zutaten')))
+        : [h('p',{class:'empty small'}, S.dishes.length ? 'Kein passendes Gericht. „Eintragen“ übernimmt den Text als Freitext.' : 'Noch keine Gerichte angelegt.')]));
+    };
+    inp.addEventListener('input', fill); fill();
+    return [h('div',{class:'sh'}, h('h3',{},DAYS[day]), h('button',{onclick:close},'Abbrechen')),
+      h('div',{class:'newc'}, inp, h('button',{class:'btn',onclick:take},'Eintragen')),
+      h('div',{class:'lbl'},'Gerichte'), chips,
+      h('div',{class:'btns'}, h('button',{onclick:()=>{ const t=inp.value.trim(); close(); openDishEditor({name:t}, d=>addMeal(day, d)); }},'+ Neues Gericht'))];
+  });
+}
+function addMeal(day, dish, text){
+  S.meals.push({id:uid(), day, text: dish ? dish.name : text, dishId: dish ? dish.id : null, t: Date.now()});
+  save(); render();
+  if(dish && dish.ingr.length) askIngredients(dish); else toast('Eingetragen');
+}
+function addIngredients(list, ingr){
+  let added = 0, raised = 0; const t = Date.now();
+  ingr.forEach((g,i)=>{
+    const cat = S.cats.includes(g.cat) ? g.cat : 'Sonstiges';
+    const ex = list.items.find(x=>low(x.name)===low(g.name));
+    if(ex && !ex.doneAt){ ex.qty = sumQty(ex.qty, g.qty); raised++; }
+    else if(ex){ ex.doneAt = null; ex.qty = g.qty||''; added++; }
+    else { list.items.push({id:uid(), name:g.name, cat, qty:g.qty||'', doneAt:null, t:t+i}); added++; }
+    const hs = list.history.find(x=>low(x.name)===low(g.name));
+    if(hs) hs.last = t; else list.history.push({name:g.name, cat, qty:g.qty||'', last:t});
+  });
+  list.history.sort((a,b)=>b.last-a.last); list.history = list.history.slice(0,200);
+  save(); schedulePurge();
+  return {added, raised};
+}
+function askIngredients(dish){
+  let lid = curList().id; const sel = dish.ingr.map(()=>true);
+  openSheet((close, draw) => {
+    const list = S.lists.find(l=>l.id===lid) || curList();
+    const rows = dish.ingr.map((g,i)=>{
+      const ex = list.items.find(x=>!x.doneAt && low(x.name)===low(g.name));
+      return h('label',{class:'ing'},
+        h('input',{type:'checkbox',checked:sel[i],onchange:e=>{ sel[i] = e.target.checked; }}),
+        h('span',{class:'nm'}, g.name, g.qty ? h('span',{class:'qty'},g.qty) : null),
+        ex ? h('small',{}, 'Steht schon drauf: '+(ex.qty||'1')+' → wird '+sumQty(ex.qty, g.qty)) : null);
+    });
+    const go = () => {
+      const pick = dish.ingr.filter((_,i)=>sel[i]);
+      if(!pick.length){ close(); return; }
+      const r = addIngredients(list, pick); close(); render();
+      toast([r.added ? r.added+' hinzugefügt' : '', r.raised ? r.raised+' Menge erhöht' : ''].filter(Boolean).join(', '));
+    };
+    return [h('div',{class:'sh'}, h('h3',{},'Auf die Einkaufsliste?'), h('button',{onclick:close},'Nein danke')),
+      h('p',{class:'note'}, 'Zutaten für „'+dish.name+'“. Abwählen, was schon im Haus ist.'),
+      S.lists.length>1 ? [h('div',{class:'lbl'},'Liste'),
+        h('select',{onchange:e=>{ lid = e.target.value; draw(); }}, S.lists.map(l=>h('option',{value:l.id,selected:l.id===list.id},l.name)))] : null,
+      h('div',{class:'lbl'},'Zutaten'), rows,
+      h('button',{class:'btn full',onclick:go},'Auf die Einkaufsliste')];
+  });
+}
+function openMeal(m){
+  openSheet(close => {
+    const dish = m.dishId && S.dishes.find(x=>x.id===m.dishId);
+    const out = [h('div',{class:'sh'}, h('h3',{}, dish ? dish.name : m.text), h('button',{onclick:close},'Fertig'))];
+    if(dish){
+      out.push(h('p',{class:'note'}, dish.ingr.length ? dish.ingr.map(g=>g.name+(g.qty?' ('+g.qty+')':'')).join(', ') : 'Keine Zutaten hinterlegt.'),
+        h('div',{class:'btns'},
+          dish.ingr.length ? h('button',{onclick:()=>{ close(); askIngredients(dish); }},'Zutaten auf die Einkaufsliste') : null,
+          h('button',{onclick:()=>{ close(); openDishEditor(dish); }},'Gericht bearbeiten')));
+    } else {
+      const txt = h('input',{type:'text',value:m.text,autocomplete:'off',autocapitalize:'sentences'});
+      out.push(h('div',{class:'lbl'},'Text'),
+        h('div',{class:'newc'}, txt, h('button',{class:'btn',onclick:()=>{ const v=txt.value.trim(); if(v){ m.text=v; save(); render(); close(); } }},'Speichern')),
+        h('div',{class:'btns'}, h('button',{onclick:()=>{ close(); openDishEditor({name:m.text}, d=>{ m.dishId=d.id; m.text=d.name; save(); render(); if(d.ingr.length) askIngredients(d); }); }},'Als Gericht mit Zutaten speichern')));
+    }
+    out.push(h('div',{class:'lbl'},'Tag'),
+      h('select',{onchange:e=>{ m.day = +e.target.value; save(); render(); }}, DAYS.map((d,i)=>h('option',{value:i,selected:i===m.day},d))),
+      h('div',{class:'btns'}, h('button',{class:'danger',onclick:()=>{ S.meals = S.meals.filter(x=>x!==m); save(); render(); close(); }},'Aus dem Plan entfernen')));
+    return out;
+  });
+}
+function openDishes(){
+  openSheet((close, draw) => {
+    const ds = S.dishes.slice().sort((a,b)=>a.name.localeCompare(b.name,'de'));
+    return [h('div',{class:'sh'}, h('h3',{},'Gerichte'), h('button',{onclick:close},'Fertig')),
+      ds.length ? ds.map(d=>h('button',{class:'crow pick',onclick:()=>openDishEditor(d, draw, draw)},
+          h('span',{class:'nm'},d.name), h('small',{class:'muted'}, d.ingr.length+' Zutaten')))
+        : h('p',{class:'note'},'Noch keine Gerichte. Lege dein erstes an.'),
+      h('button',{class:'btn full',onclick:()=>openDishEditor(null, draw)},'+ Neues Gericht')];
+  });
+}
+function openDishEditor(dish, onSaved, onDeleted){
+  const isNew = !(dish && dish.id && S.dishes.includes(dish));
+  let name = (dish && dish.name) || '';
+  const rows = ((dish && dish.ingr) || []).map(g=>({...g}));
+  if(!rows.length) rows.push({name:'', qty:'', cat:'Sonstiges'});
+  const known = knownItems();
+  openSheet((close, draw) => {
+    const nm = h('input',{type:'text',value:name,placeholder:'Name des Gerichts',autocomplete:'off',autocapitalize:'sentences',oninput:e=>{ name = e.target.value; }});
+    const rowEls = rows.map((r,i)=>{
+      const cs = h('select',{'aria-label':'Kategorie',onchange:e=>{ r.cat = e.target.value; }}, orderFor().map(c=>h('option',{value:c,selected:c===r.cat},c)));
+      const ni = h('input',{type:'text',value:r.name,placeholder:'Zutat',list:'ingnames',autocomplete:'off',autocapitalize:'sentences',oninput:e=>{
+        r.name = e.target.value; const k = known.get(low(r.name)); if(k && S.cats.includes(k.cat)){ r.cat = k.cat; cs.value = k.cat; } }});
+      const qi = h('input',{type:'text',value:r.qty,placeholder:'Menge',autocomplete:'off',oninput:e=>{ r.qty = e.target.value; }});
+      return h('div',{class:'ingrow'}, h('div',{class:'ir1'}, ni, qi,
+        h('button',{class:'x','aria-label':'Zutat entfernen',onclick:()=>{ rows.splice(i,1); draw(); }},'✕')), cs);
+    });
+    const saveIt = () => {
+      const n = name.trim(); if(!n){ toast('Bitte einen Namen eingeben'); return; }
+      const ingr = rows.filter(r=>r.name.trim()).map(r=>({name:r.name.trim(), qty:(r.qty||'').trim(), cat:S.cats.includes(r.cat)?r.cat:'Sonstiges'}));
+      const d = isNew ? {id:uid(), name:n, ingr} : dish;
+      if(isNew) S.dishes.push(d); else { d.name = n; d.ingr = ingr; S.meals.forEach(m=>{ if(m.dishId===d.id) m.text = n; }); }
+      save(); close(); render(); toast('Gericht gespeichert');
+      if(onSaved) onSaved(d);
+    };
+    return [h('div',{class:'sh'}, h('h3',{}, isNew ? 'Neues Gericht' : 'Gericht bearbeiten'), h('button',{onclick:close},'Abbrechen')),
+      h('div',{class:'lbl'},'Name'), nm,
+      h('datalist',{id:'ingnames'}, [...known.values()].map(k=>h('option',{value:k.name}))),
+      h('div',{class:'lbl'},'Zutaten (Menge für eine Mahlzeit)'), rowEls,
+      h('div',{class:'btns'}, h('button',{onclick:()=>{ rows.push({name:'', qty:'', cat:'Sonstiges'}); draw(); }},'+ Zutat')),
+      h('button',{class:'btn full',onclick:saveIt},'Speichern'),
+      isNew ? null : h('div',{class:'btns'}, h('button',{class:'danger',onclick:()=>{
+        if(!confirm('Gericht „'+dish.name+'“ löschen? Einträge im Plan bleiben als Text stehen.')) return;
+        S.dishes = S.dishes.filter(x=>x!==dish); S.meals.forEach(m=>{ if(m.dishId===dish.id) m.dishId = null; });
+        save(); close(); render(); if(onDeleted) onDeleted(); }},'Gericht löschen'))];
+  });
+}
+
 // ---- Einstellungen ----
 function openSettings(){
   const ov = h('div',{class:'ov',onclick:e=>{ if(e.target===ov) close(); }});
@@ -423,6 +647,7 @@ function initSync(){
 // ---- Start ----
 $('#tl').onclick = () => setMode('list');
 $('#ta').onclick = () => setMode('add');
+$('#te').onclick = () => setMode('meal');
 $('#gear').onclick = openSettings;
 $('#sync').onclick = openSettings;
 $('#mk').onchange = e => { S.market = e.target.value; save(); render(); };
