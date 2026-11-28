@@ -397,6 +397,7 @@ function refreshChips(){
         addItem(x.name, S.cats.includes(x.cat)?x.cat:'Sonstiges', x.qty||'');
         burst = {key, n:1, base:x.qty||'', t:now};
         toast('„'+x.name+'“ hinzugefügt');
+        const inp = $('#inp'); if(inp && inp.value){ inp.value = ''; $('#csel').value = 'Sonstiges'; }
       }
       render();
     }}, (on?'✓ ':'')+x.name, (showCat || q) ? h('small',{},[showCat ? x.cat : '', q].filter(Boolean).join(' · ')) : null);
