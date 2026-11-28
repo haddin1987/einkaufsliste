@@ -85,6 +85,8 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .newc .btn{padding:0 16px}
 #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--sign);color:var(--on-sign);padding:9px 16px;border-radius:99px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;max-width:86vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toast.show{opacity:1}
+#toast.act{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:5px 6px 5px 16px}
+#toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;padding:4px 10px;cursor:pointer;font-size:15px}
 .syncb{background:none;border:0;padding:4px 0;font-size:14px;color:var(--muted);cursor:pointer}
 .syncb.bad{color:var(--danger);font-weight:600}
 .lgin{display:flex;flex-direction:column;gap:8px}
@@ -104,7 +106,9 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .dayh h2 span{background:var(--tag);color:var(--on-tag);border-radius:99px;padding:1px 9px;font-size:12px}
 .day.today .dayh h2{color:var(--accent)}
 .dadd{width:38px;height:32px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:20px;line-height:1;cursor:pointer;color:var(--accent);font-weight:700}
-.meal{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin:0 0 6px;cursor:pointer}
+.meal{display:flex;align-items:stretch;width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;margin:0 0 6px;overflow:hidden}
+.meal .mm{flex:1;display:flex;align-items:baseline;gap:10px;min-width:0;text-align:left;background:none;border:0;padding:11px 14px;cursor:pointer;font:inherit;color:inherit}
+.meal .x{flex:none;background:none;border:0;border-left:1px solid var(--line);padding:0 15px;color:var(--danger);font-size:16px;cursor:pointer}
 .meal small,.muted{color:var(--muted);font-size:13px;white-space:nowrap}
 .meal .nm{flex:1}
 .slot{flex:none;width:52px;color:var(--muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
@@ -230,7 +234,11 @@ function h(tag, props={}, ...kids){
 }
 
 let toastT;
-function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('show'),1400); }
+function toast(t, undo){
+  const el=$('#toast'); el.replaceChildren(t); el.classList.toggle('act', !!undo);
+  if(undo) el.append(h('button',{onclick:()=>{ el.classList.remove('show','act'); clearTimeout(toastT); undo(); }},'Rückgängig'));
+  el.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('show','act'), undo ? 4000 : 1400);
+}
 
 // ---- Logik ----
 function purge(){
@@ -421,11 +429,17 @@ function renderMeals(){
         h('button',{class:'dadd','aria-label':d+': Essen eintragen',onclick:()=>openMealAdd(i)},'+')),
       ms.length ? ms.map(m=>{
         const dish = m.dishId && S.dishes.find(x=>x.id===m.dishId);
-        return h('button',{class:'meal',onclick:()=>openMeal(m)}, m.slot!=null ? h('span',{class:'slot'}, SLOTS[m.slot]) : null, h('span',{class:'nm'}, dish? dish.name : m.text),
-          dish && dish.ingr.length ? h('small',{}, dish.ingr.length+' Zutaten') : null);
+        return h('div',{class:'meal'},
+          h('button',{class:'mm',onclick:()=>openMeal(m)}, m.slot!=null ? h('span',{class:'slot'}, SLOTS[m.slot]) : null, h('span',{class:'nm'}, dish? dish.name : m.text),
+            dish && dish.ingr.length ? h('small',{}, dish.ingr.length+' Zutaten') : null),
+          h('button',{class:'x','aria-label':(dish? dish.name : m.text)+' entfernen',onclick:()=>removeMeal(m)},'✕'));
       }) : h('p',{class:'none'},'—')));
   });
   main.scrollTop = st;
+}
+function removeMeal(m){
+  S.meals = S.meals.filter(x=>x!==m); save(); render();
+  toast('„'+m.text+'“ entfernt', ()=>{ if(!S.meals.some(x=>x.id===m.id)){ S.meals.push(m); save(); render(); } });
 }
 function openMealAdd(day){
   let slot = lastSlot;
@@ -514,7 +528,7 @@ function openMeal(m){
       h('select',{onchange:e=>{ m.day = +e.target.value; save(); render(); }}, DAYS.map((d,i)=>h('option',{value:i,selected:i===m.day},d))),
       h('div',{class:'lbl'},'Tageszeit'),
       slotPicker(()=>m.slot, v=>{ m.slot = v; save(); render(); }),
-      h('div',{class:'btns'}, h('button',{class:'danger',onclick:()=>{ S.meals = S.meals.filter(x=>x!==m); save(); render(); close(); }},'Aus dem Plan entfernen')));
+      h('div',{class:'btns'}, h('button',{class:'danger',onclick:()=>{ close(); removeMeal(m); }},'Aus dem Plan entfernen')));
     return out;
   });
 }
