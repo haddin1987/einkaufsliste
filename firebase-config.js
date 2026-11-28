@@ -1,4 +1,4 @@
-/* So sieht es nach dem Einfügen aus (Werte stammen aus der Firebase-Konsole):
+/* So sieht es nach dem Einfügen aus (Werte stammen aus der Firebase-Konsole):*/
 window.FIREBASE_CONFIG = {
   apiKey: "AIzaSyCtEi8TcTclVUX4eJ1nx2kSc1ACwxKzzSc",
   authDomain: "einkaufsliste-3b20d.firebaseapp.com",
@@ -7,4 +7,4 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "125688984356",
   appId: "1:125688984356:web:a30f2a49e744382569b9b1"
 };
-*/
+
