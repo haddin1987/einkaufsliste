@@ -85,6 +85,13 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .newc .btn{padding:0 16px}
 #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--sign);color:var(--on-sign);padding:9px 16px;border-radius:99px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;max-width:86vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toast.show{opacity:1}
+.syncb{background:none;border:0;padding:4px 0;font-size:14px;color:var(--muted);cursor:pointer}
+.syncb.bad{color:var(--danger);font-weight:600}
+.lgin{display:flex;flex-direction:column;gap:8px}
+.lgin input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.btn.wide{padding:12px}
+.msg{font-size:14px;color:var(--danger);margin-top:6px}
+.note{font-size:14px;color:var(--muted);margin:4px 0}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -94,13 +101,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <select id="ls" class="ls" aria-label="Einkaufsliste"></select>
   <button id="gear" class="ic" aria-label="Einstellungen">⚙︎</button>
 </header>
-<div class="bar"><span id="count"></span><span class="sp"></span><select id="mk" class="mk" aria-label="Supermarkt"></select></div>
+<div class="bar"><span id="count"></span><button id="sync" class="syncb" hidden></button><span class="sp"></span><select id="mk" class="mk" aria-label="Supermarkt"></select></div>
 <main id="main"></main>
 <nav>
   <button id="tl">Einkaufen</button>
   <button id="ta">Hinzufügen</button>
 </nav>
 <div id="toast"></div>
+<script src="firebase-config.js"></script>
+<script src="fb.js"></script>
+<script src="sync.js"></script>
 <script>
 const UNDO_MS = 5000;
 const BURST_MS = 1500;
@@ -116,7 +126,7 @@ function scaleQty(base, n){
 }
 const DEFAULT_CATS = ['Obst & Gemüse','Brot & Backwaren','Milch & Kühlregal','Fleisch & Fisch','Tiefkühl','Vorrat & Konserven','Süßes & Snacks','Getränke','Drogerie','Haushalt','Sonstiges'];
 
-// Datenschicht: später durch Supabase ersetzen (load/save)
+// Lokale Datenschicht (Abgleich mit Firebase läuft über sync.js)
 const store = {
   load(){ try{ return JSON.parse(localStorage.getItem('einkauf-v1')); }catch(e){ return null; } },
   save(s){ try{ localStorage.setItem('einkauf-v1', JSON.stringify(s)); }catch(e){} }
@@ -128,6 +138,7 @@ if(!S.lists){ S.lists=[{id:'l1',name:'Einkauf',items:S.items||[]}]; S.list='l1';
 delete S.items;
 if(S.history){ S.lists.forEach(l=>{ if(!l.history) l.history=JSON.parse(JSON.stringify(S.history)); }); delete S.history; }
 S.lists.forEach(l=>{ if(!l.history) l.history=[]; });
+S.lists.forEach(l=>{ let n=0; l.items.forEach(i=>{ if(i.t==null) i.t=++n; }); });
 const curList = () => S.lists.find(l=>l.id===S.list) || S.lists[0];
 Object.defineProperty(S,'items',{get(){ return curList().items; }, set(v){ curList().items=v; }, enumerable:false, configurable:true});
 Object.defineProperty(S,'history',{get(){ return curList().history; }, set(v){ curList().history=v; }, enumerable:false, configurable:true});
@@ -141,7 +152,8 @@ applyTheme();
 
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2,9);
-const save = () => store.save(S);
+let sync = null;
+const save = () => { store.save(S); if(sync) sync.touch(); };
 const mk = () => S.markets.find(m=>m.id===S.market) || S.markets[0];
 const orderFor = () => { const o = mk().order.filter(c=>S.cats.includes(c)); S.cats.forEach(c=>{ if(!o.includes(c)) o.push(c); }); return o; };
 
@@ -180,7 +192,7 @@ function addItem(name, cat, qty=''){
   const low = name.toLowerCase();
   const ex = S.items.find(i=>i.name.toLowerCase()===low);
   if(ex){ if(ex.doneAt) ex.doneAt = null; if(qty) ex.qty = qty; }
-  else S.items.push({id:uid(), name, cat, qty, doneAt:null});
+  else S.items.push({id:uid(), name, cat, qty, doneAt:null, t:Date.now()});
   const hs = S.history.find(x=>x.name.toLowerCase()===low);
   if(hs){ hs.cat = cat; hs.last = Date.now(); hs.name = name; hs.qty = qty; }
   else S.history.push({name, cat, qty, last:Date.now()});
@@ -195,6 +207,7 @@ function updateHeader(){
   $('#ta').classList.toggle('on', mode==='add');
   const sel = $('#mk'); sel.replaceChildren(...S.markets.map(m=>h('option',{value:m.id,selected:m.id===mk().id},m.name)));
   $('#ls').replaceChildren(...S.lists.map(l=>h('option',{value:l.id,selected:l.id===curList().id},l.name)));
+  updateSyncBtn();
 }
 function render(){
   updateHeader();
@@ -205,7 +218,7 @@ function renderList(){
   const main = $('#main'); main.replaceChildren();
   if(!S.items.length){ main.append(h('p',{class:'empty'},'Die Liste ist leer.',h('br'),'Tippe unten auf „Hinzufügen“.')); return; }
   for(const cat of orderFor()){
-    const its = S.items.filter(i=>i.cat===cat);
+    const its = S.items.filter(i=>i.cat===cat).sort((a,b)=>(a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
     if(!its.length) continue;
     main.append(h('section',{class:'grp'},
       h('h2',{},cat,h('span',{},its.filter(i=>!i.doneAt).length)),
@@ -314,7 +327,7 @@ function pickCat(item){
 // ---- Einstellungen ----
 function openSettings(){
   const ov = h('div',{class:'ov',onclick:e=>{ if(e.target===ov) close(); }});
-  const close = () => { ov.remove(); if(mode==='add') buildAdd(); render(); };
+  const close = () => { ov.remove(); settingsRedraw=null; if(mode==='add') buildAdd(); render(); };
   const draw = () => {
     const ord = mk().order.filter(c=>S.cats.includes(c));
     S.cats.forEach(c=>{ if(!ord.includes(c)) ord.push(c); }); mk().order = ord;
@@ -326,6 +339,7 @@ function openSettings(){
     };
     ov.replaceChildren(h('div',{class:'sheet'},
       h('div',{class:'sh'}, h('h3',{},'Einstellungen'), h('button',{onclick:close},'Fertig')),
+      syncBlock(),
       h('div',{class:'lbl'},'Darstellung'),
       h('select',{onchange:e=>{ S.theme=e.target.value; save(); applyTheme(); }},
         [['auto','Automatisch (wie das Gerät)'],['light','Hell'],['dark','Dunkel']].map(([v,t])=>h('option',{value:v,selected:(S.theme||'auto')===v},t))),
@@ -352,17 +366,67 @@ function openSettings(){
         }},'✕'))),
       h('div',{class:'newc'}, newc, h('button',{class:'btn',onclick:addc},'Anlegen'))));
   };
-  draw(); document.body.append(ov);
+  lastSettingsUser = (sync && sync.getStatus().user) ? sync.getStatus().user.email : '';
+  settingsRedraw = draw; draw(); document.body.append(ov);
+}
+
+// ---- Synchronisation ----
+let settingsRedraw = null, lastSettingsUser = '', askedLogin = false;
+const syncStore = {
+  get(){ try{ return JSON.parse(localStorage.getItem('einkauf-sync-v1')); }catch(e){ return null; } },
+  set(o){ try{ localStorage.setItem('einkauf-sync-v1', JSON.stringify(o)); }catch(e){} }
+};
+const SYNC_TXT = {loggedout:['○ nicht angemeldet',true], ok:['✓ synchron',false], syncing:['↻ speichert …',false], offline:['⚠ offline',false], error:['⚠ Fehler',true]};
+function updateSyncBtn(){
+  const b = $('#sync'), st = sync ? sync.getStatus() : {state:'local'}, t = SYNC_TXT[st.state];
+  if(!t){ b.hidden = true; return; }
+  b.hidden = false; b.textContent = '· '+t[0]; b.classList.toggle('bad', t[1]); b.title = st.error || '';
+}
+function syncBlock(){
+  const lbl = h('div',{class:'lbl'},'Synchronisation');
+  if(!sync || !sync.configured()) return [lbl, h('p',{class:'note'},'Nicht eingerichtet. Die Liste liegt nur auf diesem Gerät.')];
+  const st = sync.getStatus();
+  if(st.user){
+    const txt = {ok:'Alles synchron.', syncing:'Änderungen werden gespeichert …', offline:'Offline. Änderungen werden später übertragen.', error:st.error||'Fehler.'}[st.state] || '';
+    return [lbl, h('p',{class:'note'},'Angemeldet als '+st.user.email+'. '+txt),
+      h('div',{class:'btns'}, h('button',{onclick:()=>{ if(confirm('Abmelden? Die Liste bleibt auf diesem Gerät, wird aber nicht mehr abgeglichen.')) sync.signOut(); }},'Abmelden'))];
+  }
+  const em = h('input',{type:'email',placeholder:'E-Mail',autocomplete:'username',autocapitalize:'none',autocorrect:'off',spellcheck:'false'});
+  const pw = h('input',{type:'password',placeholder:'Passwort',autocomplete:'current-password'});
+  const msg = h('div',{class:'msg'});
+  const go = () => {
+    msg.textContent = '';
+    if(!em.value.trim() || !pw.value){ msg.textContent = 'Bitte E-Mail und Passwort eingeben.'; return; }
+    sync.signIn(em.value, pw.value).then(()=>toast('Angemeldet')).catch(e=>{ msg.textContent = e.message; });
+  };
+  pw.addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
+  return [lbl, h('p',{class:'note'},'Anmelden, damit die Liste auf allen Geräten gleich ist.'),
+    h('div',{class:'lgin'}, em, pw, h('button',{class:'btn wide',onclick:go},'Anmelden')), msg];
+}
+function initSync(){
+  if(typeof createSync!=='function' || typeof FB==='undefined' || !FB.configured) return;
+  sync = createSync({
+    adapter: FB, getState: () => S, storage: syncStore,
+    onChange: () => { store.save(S); purge(); schedulePurge(); render(); },
+    onStatus: st => {
+      updateSyncBtn();
+      const key = st.user ? st.user.email : '';
+      if(settingsRedraw && key !== lastSettingsUser){ lastSettingsUser = key; settingsRedraw(); }
+      if(st.state==='loggedout' && !askedLogin && !document.querySelector('.ov')){ askedLogin = true; openSettings(); }
+    }
+  });
+  sync.start();
 }
 
 // ---- Start ----
 $('#tl').onclick = () => setMode('list');
 $('#ta').onclick = () => setMode('add');
 $('#gear').onclick = openSettings;
+$('#sync').onclick = openSettings;
 $('#mk').onchange = e => { S.market = e.target.value; save(); render(); };
 $('#ls').onchange = e => { S.list = e.target.value; save(); purge(); schedulePurge(); if(mode==='add') chipOrder = S.history.map(x=>x.name.toLowerCase()); render(); $('#main').scrollTop = 0; };
 document.addEventListener('visibilitychange', () => { if(!document.hidden){ purge(); schedulePurge(); } });
-purge(); render(); schedulePurge();
+purge(); render(); schedulePurge(); initSync();
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
