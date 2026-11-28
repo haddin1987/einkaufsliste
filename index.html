@@ -287,6 +287,7 @@ function updateHeader(){
   $('#te').classList.toggle('on', mode==='meal');
   $('.bar').hidden = mode==='meal';
   const sel = $('#mk'); sel.replaceChildren(...S.markets.map(m=>h('option',{value:m.id,selected:m.id===mk().id},m.name)));
+  sel.hidden = S.markets.length<2;
   $('#ls').replaceChildren(...S.lists.map(l=>h('option',{value:l.id,selected:!S.allView && l.id===curList().id},l.name)),
     S.lists.length>1 ? h('option',{value:'*',selected:!!S.allView},'Alle Listen') : null);
   if(S.lists.length<2) S.allView = false;
