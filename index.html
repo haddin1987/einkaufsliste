@@ -119,6 +119,9 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .meal.dragging{opacity:.35}
 .meal.ghost{position:fixed;z-index:40;margin:0;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.25);transform:scale(1.03)}
 .day.drop{background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:12px;outline:6px solid color-mix(in srgb,var(--accent) 14%,transparent)}
+.lh{margin:18px 0 0;font-size:20px;font-weight:800;display:flex;align-items:center;gap:8px;border-bottom:2px solid var(--line);padding-bottom:4px}
+.lh:first-child{margin-top:4px}
+.lh span{background:var(--tag);color:var(--on-tag);border-radius:99px;padding:1px 9px;font-size:13px}
 .btn.full.wk{margin:6px 0 2px}
 .none{margin:0 0 6px;color:var(--muted);font-size:14px;padding-left:2px}
 .ing{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:6px;cursor:pointer;flex-wrap:wrap}
@@ -207,6 +210,7 @@ if(!S.lists){ S.lists=[{id:'l1',name:'Einkauf',items:S.items||[]}]; S.list='l1';
 delete S.items;
 if(S.history){ S.lists.forEach(l=>{ if(!l.history) l.history=JSON.parse(JSON.stringify(S.history)); }); delete S.history; }
 S.lists.forEach(l=>{ if(!l.history) l.history=[]; });
+if(S.lists.some(l=>l.ord==null)) S.lists.forEach((l,i)=>{ l.ord = i; });
 S.lists.forEach(l=>{ let n=0; l.items.forEach(i=>{ if(i.t==null) i.t=++n; }); });
 if(!S.dishes) S.dishes=[];
 if(!S.meals) S.meals=[];
@@ -277,13 +281,15 @@ function addItem(name, cat, qty=''){
 
 // ---- Ansichten ----
 function updateHeader(){
-  $('#count').textContent = S.items.filter(i=>!i.doneAt).length + ' offen';
+  $('#count').textContent = (S.allView ? S.lists.flatMap(l=>l.items) : S.items).filter(i=>!i.doneAt).length + ' offen';
   $('#tl').classList.toggle('on', mode==='list');
   $('#ta').classList.toggle('on', mode==='add');
   $('#te').classList.toggle('on', mode==='meal');
   $('.bar').hidden = mode==='meal';
   const sel = $('#mk'); sel.replaceChildren(...S.markets.map(m=>h('option',{value:m.id,selected:m.id===mk().id},m.name)));
-  $('#ls').replaceChildren(...S.lists.map(l=>h('option',{value:l.id,selected:l.id===curList().id},l.name)));
+  $('#ls').replaceChildren(...S.lists.map(l=>h('option',{value:l.id,selected:!S.allView && l.id===curList().id},l.name)),
+    S.lists.length>1 ? h('option',{value:'*',selected:!!S.allView},'Alle Listen') : null);
+  if(S.lists.length<2) S.allView = false;
   updateSyncBtn();
 }
 function render(){
@@ -294,21 +300,35 @@ function render(){
 }
 function renderList(){
   const main = $('#main'); main.replaceChildren();
+  if(S.allView){
+    const ls = S.lists.filter(l=>l.items.length);
+    if(!ls.length){ main.append(h('p',{class:'empty'},'Alle Listen sind leer.')); return; }
+    ls.forEach(l=>{ main.append(h('h2',{class:'lh'}, l.name, h('span',{}, l.items.filter(i=>!i.doneAt).length))); renderGroups(main, l); });
+    return;
+  }
   if(!S.items.length){ main.append(h('p',{class:'empty'},'Die Liste ist leer.',h('br'),'Tippe unten auf „Hinzufügen“.')); return; }
+  renderGroups(main, curList());
+}
+function renderGroups(main, L){
   for(const cat of orderFor()){
-    const its = S.items.filter(i=>i.cat===cat).sort((a,b)=>(a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
+    const its = L.items.filter(i=>i.cat===cat).sort((a,b)=>(a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
     if(!its.length) continue;
     main.append(h('section',{class:'grp'},
       h('h2',{},cat,h('span',{},its.filter(i=>!i.doneAt).length)),
       its.map(i=>h('div',{class:'row'+(i.doneAt?' done':'')},
         h('button',{class:'main',onclick:()=>toggle(i)}, h('span',{class:'box'},'✓'), h('span',{class:'nm'},i.name,i.qty?h('span',{class:'qty'},i.qty):null)),
-        h('button',{class:'more','aria-label':'Kategorie ändern',onclick:()=>pickCat(i)},'⋯')))));
+        h('button',{class:'more','aria-label':'Kategorie ändern',onclick:()=>pickCat(i, L)},'⋯')))));
   }
 }
 function setMode(m){ mode=m; if(m==='add') buildAdd(); render(); }
 
 function buildAdd(){
   const main = $('#main'); main.replaceChildren();
+  if(S.allView){
+    main.append(h('h3',{class:'sub'},'Zu welcher Liste hinzufügen?'),
+      ...S.lists.map(l=>h('button',{class:'crow pick',onclick:()=>{ S.allView = false; S.list = l.id; save(); buildAdd(); render(); }}, h('span',{class:'nm'}, l.name), h('small',{class:'muted'}, l.items.filter(i=>!i.doneAt).length+' offen'))));
+    return;
+  }
   editChips = false;
   chipOrder = S.history.map(x=>x.name.toLowerCase());
   const editBtn = h('button',{onclick:()=>{ editChips=!editChips; editBtn.textContent=editChips?'Fertig':'Bearbeiten'; if(editChips) toast('Artikel tippen = Kategorie ändern'); refreshChips(); }},'Bearbeiten');
@@ -382,37 +402,37 @@ function refreshChips(){
   }
 }
 
-function moveItem(item, target){
+function moveItem(item, target, from=curList()){
   const low = item.name.toLowerCase();
-  curList().items = curList().items.filter(i=>i!==item);
+  from.items = from.items.filter(i=>i!==item);
   const ex = target.items.find(i=>i.name.toLowerCase()===low);
   if(ex){ ex.doneAt = null; } else { item.doneAt = null; target.items.push(item); }
   const hs = target.history.find(x=>x.name.toLowerCase()===low);
   if(hs) hs.last = Date.now(); else target.history.unshift({name:item.name, cat:item.cat, qty:item.qty||'', last:Date.now()});
   save(); toast('„'+item.name+'“ → '+target.name);
 }
-function pickCat(item){
+function pickCat(item, L=curList()){
   const qin = h('input',{type:'text',value:item.qty||'',placeholder:'z. B. 3 oder 750 g',autocomplete:'off',enterkeyhint:'done'});
   const saveQty = () => {
     const v = qin.value.trim(); item.qty = v;
-    const hs = S.history.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(hs) hs.qty = v;
-    const on = S.items.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(on) on.qty = v;
+    const hs = L.history.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(hs) hs.qty = v;
+    const on = L.items.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(on) on.qty = v;
     save(); ov.remove(); render();
   };
   qin.addEventListener('keydown', e=>{ if(e.key==='Enter') saveQty(); });
-  const others = item.id ? S.lists.filter(l=>l.id!==curList().id) : [];
+  const others = item.id ? S.lists.filter(l=>l.id!==L.id) : [];
   const ov = h('div',{class:'ov',onclick:e=>{ if(e.target===ov) ov.remove(); }});
   ov.append(h('div',{class:'sheet'},
     h('div',{class:'sh'}, h('h3',{},item.name), h('button',{onclick:()=>ov.remove()},'Abbrechen')),
     h('div',{class:'lbl'},'Menge'),
     h('div',{class:'newc'}, qin, h('button',{class:'btn',onclick:saveQty},'Speichern')),
     others.length ? h('div',{class:'lbl'},'In andere Liste verschieben') : null,
-    others.length ? h('div',{class:'btns'}, others.map(l=>h('button',{onclick:()=>{ moveItem(item,l); ov.remove(); render(); }},'→ '+l.name))) : null,
+    others.length ? h('div',{class:'btns'}, others.map(l=>h('button',{onclick:()=>{ moveItem(item,l,L); ov.remove(); render(); }},'→ '+l.name))) : null,
     h('div',{class:'lbl'},'Kategorie wählen'),
     orderFor().map(c=>h('button',{class:'crow pick'+(c===item.cat?' cur':''),onclick:()=>{
       item.cat = c;
-      const hs = S.history.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(hs) hs.cat = c;
-      const on = S.items.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(on) on.cat = c;
+      const hs = L.history.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(hs) hs.cat = c;
+      const on = L.items.find(x=>x.name.toLowerCase()===item.name.toLowerCase()); if(on) on.cat = c;
       save(); ov.remove(); render();
     }}, h('span',{class:'nm'},c), c===item.cat?'✓':''))));
   document.body.append(ov);
@@ -739,6 +759,7 @@ function openSettings(){
     const ord = mk().order.filter(c=>S.cats.includes(c));
     S.cats.forEach(c=>{ if(!ord.includes(c)) ord.push(c); }); mk().order = ord;
     const move = (i,d) => { const j=i+d; [ord[i],ord[j]]=[ord[j],ord[i]]; save(); draw(); };
+    const moveList = (i,d) => { const L=S.lists, j=i+d; [L[i],L[j]]=[L[j],L[i]]; L.forEach((l,k)=>{ l.ord = k; }); save(); draw(); };
     const newc = h('input',{type:'text',placeholder:'Neue Kategorie …',autocapitalize:'sentences'});
     const addc = () => {
       const n = newc.value.trim(); if(!n || S.cats.includes(n)) return;
@@ -753,9 +774,13 @@ function openSettings(){
       h('div',{class:'lbl'},'Einkaufsliste'),
       h('select',{onchange:e=>{ S.list=e.target.value; save(); draw(); }}, S.lists.map(l=>h('option',{value:l.id,selected:l.id===curList().id},l.name))),
       h('div',{class:'btns'},
-        h('button',{onclick:()=>{ const n=prompt('Name der neuen Liste:'); if(n&&n.trim()){ const l={id:uid(),name:n.trim(),items:[],history:[]}; S.lists.push(l); S.list=l.id; save(); draw(); } }},'Neu'),
+        h('button',{onclick:()=>{ const n=prompt('Name der neuen Liste:'); if(n&&n.trim()){ const l={id:uid(),name:n.trim(),ord:Math.max(...S.lists.map(x=>x.ord||0))+1,items:[],history:[]}; S.lists.push(l); S.list=l.id; save(); draw(); } }},'Neu'),
         h('button',{onclick:()=>{ const n=prompt('Neuer Name:',curList().name); if(n&&n.trim()){ curList().name=n.trim(); save(); draw(); } }},'Umbenennen'),
         h('button',{disabled:S.lists.length<2,onclick:()=>{ if(confirm('Liste „'+curList().name+'“ mit allen Artikeln löschen?')){ const id=curList().id; S.lists=S.lists.filter(l=>l.id!==id); S.list=S.lists[0].id; save(); draw(); } }},'Löschen')),
+      S.lists.length>1 ? [h('div',{class:'lbl'},'Reihenfolge der Listen (auch für „Alle Listen“)'),
+        S.lists.map((l,i)=>h('div',{class:'crow'}, h('span',{class:'nm'}, l.name),
+          h('button',{disabled:i===0,'aria-label':'Nach oben',onclick:()=>moveList(i,-1)},'▲'),
+          h('button',{disabled:i===S.lists.length-1,'aria-label':'Nach unten',onclick:()=>moveList(i,1)},'▼')))] : null,
       h('div',{class:'lbl'},'Supermarkt'),
       h('select',{onchange:e=>{ S.market=e.target.value; save(); draw(); }}, S.markets.map(m=>h('option',{value:m.id,selected:m.id===mk().id},m.name))),
       h('div',{class:'btns'},
@@ -833,7 +858,10 @@ $('#te').onclick = () => setMode('meal');
 $('#gear').onclick = openSettings;
 $('#sync').onclick = openSettings;
 $('#mk').onchange = e => { S.market = e.target.value; save(); render(); };
-$('#ls').onchange = e => { S.list = e.target.value; save(); purge(); schedulePurge(); if(mode==='add') chipOrder = S.history.map(x=>x.name.toLowerCase()); render(); $('#main').scrollTop = 0; };
+$('#ls').onchange = e => {
+  if(e.target.value==='*') S.allView = true; else { S.allView = false; S.list = e.target.value; }
+  save(); purge(); schedulePurge(); if(mode==='add') buildAdd(); render(); $('#main').scrollTop = 0;
+};
 document.addEventListener('visibilitychange', () => { if(!document.hidden){ purge(); schedulePurge(); checkUpdate(); } });
 purge(); render(); schedulePurge(); initSync();
 // ---- Updates erkennen ----

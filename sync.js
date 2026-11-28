@@ -25,7 +25,7 @@
       m.set('market:' + mk.id, { name: mk.name, order: mk.order.slice() });
     });
     S.lists.forEach(function (l) {
-      m.set('list:' + l.id, { name: l.name });
+      m.set('list:' + l.id, { name: l.name, ord: l.ord || 0 });
       l.items.forEach(function (i) {
         m.set('item:' + l.id + ':' + i.id, { name: i.name, cat: i.cat, qty: i.qty || '', doneAt: i.doneAt || null, t: i.t || 0 });
       });
@@ -80,8 +80,9 @@
     if (p.type === 'list') {
       i = S.lists.findIndex(function (x) { return x.id === p.id; });
       if (!data) { if (i >= 0 && S.lists.length > 1) S.lists.splice(i, 1); return; }
-      if (i >= 0) S.lists[i].name = data.name;
-      else S.lists.push({ id: p.id, name: data.name, items: [], history: [] });
+      if (i >= 0) { S.lists[i].name = data.name; S.lists[i].ord = data.ord || 0; }
+      else S.lists.push({ id: p.id, name: data.name, ord: data.ord || 0, items: [], history: [] });
+      S.lists.sort(function (a, b) { return (a.ord || 0) - (b.ord || 0); });
       return;
     }
     if (p.type === 'item') {
