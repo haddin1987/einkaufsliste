@@ -113,6 +113,7 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .meal .nm{flex:1}
 .slot{flex:none;width:52px;color:var(--muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
 .chips.seg .chip{flex:1;align-items:center}
+.btn.full.wk{margin:6px 0 2px}
 .none{margin:0 0 6px;color:var(--muted);font-size:14px;padding-left:2px}
 .ing{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:6px;cursor:pointer;flex-wrap:wrap}
 .ing input{width:20px;height:20px;accent-color:var(--accent);flex:none;margin:0}
@@ -422,6 +423,8 @@ function renderMeals(){
   main.append(h('div',{class:'mtop'},
     h('button',{class:'lnk',onclick:openDishes},'Gerichte verwalten'),
     h('button',{class:'lnk',disabled:!S.meals.length,onclick:()=>{ if(confirm('Alle Einträge der Woche entfernen?')){ S.meals=[]; save(); render(); } }},'Woche leeren')));
+  const wIngr = mergeIngredients(S.meals);
+  if(wIngr.length) main.append(h('button',{class:'btn full wk',onclick:()=>pickIngredients(wIngr, 'Alle Zutaten der Woche, gleiche Zutaten zusammengerechnet. Abwählen, was schon im Haus ist.')}, 'Zutaten der Woche auf die Liste'));
   DAYS.forEach((d,i)=>{
     const ms = S.meals.filter(m=>m.day===i).sort((a,b)=>slotOrd(a)-slotOrd(b) || (a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
     main.append(h('section',{class:'day'+(i===today?' today':'')},
@@ -484,25 +487,40 @@ function addIngredients(list, ingr){
   save(); schedulePurge();
   return {added, raised};
 }
-function askIngredients(dish){
-  let lid = curList().id; const sel = dish.ingr.map(()=>true);
+function askIngredients(dish){ pickIngredients(dish.ingr, 'Zutaten für „'+dish.name+'“. Abwählen, was schon im Haus ist.'); }
+// Zutaten mehrerer Mahlzeiten zusammenfassen (gleiche Zutat → Mengen addiert)
+function mergeIngredients(meals){
+  const m = new Map();
+  meals.forEach(ml=>{
+    const d = ml.dishId && S.dishes.find(x=>x.id===ml.dishId); if(!d) return;
+    d.ingr.forEach(g=>{
+      const k = low(g.name), ex = m.get(k);
+      if(!ex) m.set(k, {name:g.name, qty:g.qty||'', cat:g.cat, from:[d.name]});
+      else { ex.qty = sumQty(ex.qty, g.qty); if(!ex.from.includes(d.name)) ex.from.push(d.name); }
+    });
+  });
+  return [...m.values()];
+}
+function pickIngredients(ingr, note){
+  let lid = curList().id; const sel = ingr.map(()=>true);
   openSheet((close, draw) => {
     const list = S.lists.find(l=>l.id===lid) || curList();
-    const rows = dish.ingr.map((g,i)=>{
+    const rows = ingr.map((g,i)=>{
       const ex = list.items.find(x=>!x.doneAt && low(x.name)===low(g.name));
+      const info = [g.from && g.from.length>1 ? 'Für '+g.from.join(', ') : '', ex ? 'Steht schon drauf: '+(ex.qty||'1')+' → wird '+sumQty(ex.qty, g.qty) : ''].filter(Boolean);
       return h('label',{class:'ing'},
         h('input',{type:'checkbox',checked:sel[i],onchange:e=>{ sel[i] = e.target.checked; }}),
         h('span',{class:'nm'}, g.name, g.qty ? h('span',{class:'qty'},g.qty) : null),
-        ex ? h('small',{}, 'Steht schon drauf: '+(ex.qty||'1')+' → wird '+sumQty(ex.qty, g.qty)) : null);
+        info.map(t=>h('small',{}, t)));
     });
     const go = () => {
-      const pick = dish.ingr.filter((_,i)=>sel[i]);
+      const pick = ingr.filter((_,i)=>sel[i]);
       if(!pick.length){ close(); return; }
       const r = addIngredients(list, pick); close(); render();
       toast([r.added ? r.added+' hinzugefügt' : '', r.raised ? r.raised+' Menge erhöht' : ''].filter(Boolean).join(', '));
     };
     return [h('div',{class:'sh'}, h('h3',{},'Auf die Einkaufsliste?'), h('button',{onclick:close},'Nein danke')),
-      h('p',{class:'note'}, 'Zutaten für „'+dish.name+'“. Abwählen, was schon im Haus ist.'),
+      h('p',{class:'note'}, note),
       S.lists.length>1 ? [h('div',{class:'lbl'},'Liste'),
         h('select',{onchange:e=>{ lid = e.target.value; draw(); }}, S.lists.map(l=>h('option',{value:l.id,selected:l.id===list.id},l.name)))] : null,
       h('div',{class:'lbl'},'Zutaten'), rows,
