@@ -115,6 +115,10 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .chips.seg .chip{flex:1;align-items:center}
 .wsel{margin:2px 0 4px}
 .dayh h2 small{font-weight:600}
+.meal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.meal.dragging{opacity:.35}
+.meal.ghost{position:fixed;z-index:40;margin:0;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.25);transform:scale(1.03)}
+.day.drop{background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:12px;outline:6px solid color-mix(in srgb,var(--accent) 14%,transparent)}
 .btn.full.wk{margin:6px 0 2px}
 .none{margin:0 0 6px;color:var(--muted);font-size:14px;padding-left:2px}
 .ing{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:6px;cursor:pointer;flex-wrap:wrap}
@@ -451,18 +455,64 @@ function renderMeals(){
   DAYS.forEach((d,i)=>{
     if(weekOff===0 && i<today) return;
     const ms = wms.filter(m=>m.day===i).sort((a,b)=>slotOrd(a)-slotOrd(b) || (a.t||0)-(b.t||0) || (a.id<b.id?-1:1));
-    main.append(h('section',{class:'day'+(i===today?' today':'')},
+    main.append(h('section',{class:'day'+(i===today?' today':''),'data-day':i},
       h('div',{class:'dayh'}, h('h2',{}, d, h('small',{class:'muted'}, fmtDay(dayDate(wk,i))), i===today? h('span',{},'heute') : null),
         h('button',{class:'dadd','aria-label':d+': Essen eintragen',onclick:()=>openMealAdd(wk, i)},'+')),
       ms.length ? ms.map(m=>{
         const dish = m.dishId && S.dishes.find(x=>x.id===m.dishId);
-        return h('div',{class:'meal'},
-          h('button',{class:'mm',onclick:()=>openMeal(m)}, m.slot!=null ? h('span',{class:'slot'}, SLOTS[m.slot]) : null, h('span',{class:'nm'}, dish? dish.name : m.text),
-            dish && dish.ingr.length ? h('small',{}, nZut(dish.ingr.length)) : null),
+        const mm = h('button',{class:'mm',onclick:()=>{ if(!dragDone) openMeal(m); }}, m.slot!=null ? h('span',{class:'slot'}, SLOTS[m.slot]) : null, h('span',{class:'nm'}, dish? dish.name : m.text),
+            dish && dish.ingr.length ? h('small',{}, nZut(dish.ingr.length)) : null);
+        const row = h('div',{class:'meal'}, mm,
           h('button',{class:'x','aria-label':(dish? dish.name : m.text)+' entfernen',onclick:()=>removeMeal(m)},'✕'));
+        dragMeal(mm, row, m);
+        return row;
       }) : h('p',{class:'none'},'—')));
   });
   main.scrollTop = st;
+}
+// Mahlzeit gedrückt halten und auf einen anderen Tag ziehen
+let dragDone = false, dragging = null;
+addEventListener('touchmove', e=>{ if(dragging) e.preventDefault(); }, {passive:false});
+function dragMeal(btn, row, m){
+  btn.addEventListener('contextmenu', e=>e.preventDefault());
+  btn.addEventListener('pointerdown', e=>{
+    if(!e.isPrimary || e.button>0 || dragging) return;
+    const sx = e.clientX, sy = e.clientY; let x = sx, y = sy, ghost, target = null, raf;
+    const main = $('#main');
+    const timer = setTimeout(start, 400);
+    function start(){
+      dragging = m; if(navigator.vibrate) navigator.vibrate(15);
+      const rc = row.getBoundingClientRect();
+      ghost = row.cloneNode(true); ghost.classList.add('ghost');
+      Object.assign(ghost.style, {width:rc.width+'px', left:rc.left+'px', top:rc.top+'px'});
+      ghost.dataset.dx = sx-rc.left; ghost.dataset.dy = sy-rc.top;
+      document.body.append(ghost); row.classList.add('dragging');
+      loop();
+    }
+    function loop(){
+      ghost.style.left = (x-ghost.dataset.dx)+'px'; ghost.style.top = (y-ghost.dataset.dy)+'px';
+      const mr = main.getBoundingClientRect();
+      if(y < mr.top+50) main.scrollTop -= 8; else if(y > mr.bottom-50) main.scrollTop += 8;
+      const el = document.elementFromPoint(x, y), sec = el && el.closest('.day');
+      if(target!==sec){ if(target) target.classList.remove('drop'); target = sec; if(target) target.classList.add('drop'); }
+      raf = requestAnimationFrame(loop);
+    }
+    function move(ev){
+      if(ev.pointerId!==e.pointerId) return;
+      x = ev.clientX; y = ev.clientY;
+      if(!dragging && Math.hypot(x-sx, y-sy) > 10) end();
+    }
+    function end(ev){
+      clearTimeout(timer); removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+      if(!dragging) return;
+      cancelAnimationFrame(raf); ghost.remove(); row.classList.remove('dragging'); if(target) target.classList.remove('drop');
+      dragging = null; dragDone = true; setTimeout(()=>{ dragDone = false; }, 300);
+      if(ev && ev.type==='pointerup' && target && +target.dataset.day!==m.day){
+        m.day = +target.dataset.day; save(); render(); toast('Verschoben auf '+DAYS[m.day]);
+      }
+    }
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  });
 }
 function removeMeal(m){
   S.meals = S.meals.filter(x=>x!==m); save(); render();
