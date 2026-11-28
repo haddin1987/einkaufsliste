@@ -421,8 +421,34 @@ const weekMeals = wk => S.meals.filter(m=>m.wk===wk);
 function normMeals(){
   const cur = mondayOf(0), today = isoDate(new Date()), n = S.meals.length; let ch = false;
   S.meals.forEach(m=>{ if(!m.wk){ m.wk = cur; ch = true; } });
-  S.meals = S.meals.filter(m=>isoDate(dayDate(m.wk, m.day)) >= today);
+  S.meals = S.meals.filter(m=>{
+    const dt = isoDate(dayDate(m.wk, m.day)); if(dt >= today) return true;
+    const d = m.dishId && S.dishes.find(x=>x.id===m.dishId);
+    if(d) markEaten(d, m.id, dt);
+    return false;
+  });
   if(ch || S.meals.length!==n) save();
+}
+// Verlauf je Gericht: {Mahlzeit-ID: Datum}; über die ID zählt jede Mahlzeit nur einmal, auch wenn mehrere Geräte aufräumen
+function markEaten(d, mid, dt){
+  const e = d.eaten || (d.eaten = {}); e[mid] = dt;
+  const ks = Object.keys(e); if(ks.length > 40) ks.sort((a,b)=>e[a]<e[b]?-1:1).slice(0, ks.length-40).forEach(k=>delete e[k]);
+}
+function eatStats(d){
+  const ds = Object.values(d.eaten || {}); if(!ds.length) return null;
+  return {n: ds.length, last: ds.reduce((a,b)=>a>b?a:b)};
+}
+function agoText(dt){
+  const n = Math.round((dayDate(isoDate(new Date()),0) - dayDate(dt,0)) / 864e5);
+  return n<=1 ? 'gestern' : n<14 ? 'vor '+n+' Tagen' : 'vor '+Math.round(n/7)+' Wochen';
+}
+function suggestions(){
+  const planned = new Set(S.meals.map(m=>m.dishId).filter(Boolean));
+  const ds = S.dishes.filter(d=>!planned.has(d.id)).map(d=>({d, s:eatStats(d)})).filter(x=>x.s);
+  const lim = new Date(); lim.setDate(lim.getDate()-10); const limIso = isoDate(lim);
+  const old = ds.filter(x=>x.s.last<=limIso).sort((a,b)=>a.s.last<b.s.last?-1:a.s.last>b.s.last?1:b.s.n-a.s.n).slice(0,4);
+  const often = ds.filter(x=>x.s.n>=2 && !old.includes(x)).sort((a,b)=>b.s.n-a.s.n || (a.s.last<b.s.last?-1:1)).slice(0,4);
+  return {old, often};
 }
 function slotPicker(get, set){
   const bs = SLOTS.map((n,i)=>h('button',{class:'chip'+(get()===i?' on':''),onclick:()=>{ set(i); bs.forEach((b,j)=>b.classList.toggle('on', j===i)); }}, n));
@@ -525,9 +551,13 @@ function openMealAdd(wk, day){
     const inp = h('input',{type:'text',placeholder:'Gericht oder Freitext …',autocomplete:'off',autocapitalize:'sentences',enterkeyhint:'done'});
     const take = () => { const t = inp.value.trim(); if(!t) return; const d = S.dishes.find(x=>low(x.name)===low(t)); close(); add(d||null, t); };
     inp.addEventListener('keydown', e=>{ if(e.key==='Enter') take(); });
-    const chips = h('div',{class:'chips'});
+    const chips = h('div',{class:'chips'}), sug = h('div',{});
+    const pick = (d, sub) => h('button',{class:'chip',onclick:()=>{ close(); add(d); }}, d.name, h('small',{}, sub));
     const fill = () => {
-      const f = low(inp.value);
+      const f = low(inp.value), sg = f ? {old:[], often:[]} : suggestions();
+      sug.replaceChildren(...[
+        sg.old.length ? [h('div',{class:'lbl'},'Lange nicht gegessen'), h('div',{class:'chips'}, sg.old.map(x=>pick(x.d, agoText(x.s.last))))] : [],
+        sg.often.length ? [h('div',{class:'lbl'},'Oft gegessen'), h('div',{class:'chips'}, sg.often.map(x=>pick(x.d, x.s.n+'× gegessen')))] : []].flat());
       const ds = S.dishes.filter(d=>!f || low(d.name).includes(f)).sort((a,b)=>a.name.localeCompare(b.name,'de'));
       chips.replaceChildren(...(ds.length ? ds.map(d=>h('button',{class:'chip',onclick:()=>{ close(); add(d); }}, d.name,
           h('small',{}, d.ingr.length ? nZut(d.ingr.length) : 'ohne Zutaten')))
@@ -537,7 +567,7 @@ function openMealAdd(wk, day){
     return [h('div',{class:'sh'}, h('h3',{},DAYS[day]+', '+fmtDay(dayDate(wk,day))), h('button',{onclick:close},'Abbrechen')),
       slotPicker(()=>slot, v=>{ slot = v; }),
       h('div',{class:'newc'}, inp, h('button',{class:'btn',onclick:take},'Eintragen')),
-      h('div',{class:'lbl'},'Gerichte'), chips,
+      sug, h('div',{class:'lbl'},'Alle Gerichte'), chips,
       h('div',{class:'btns'}, h('button',{onclick:()=>{ const t=inp.value.trim(); close(); openDishEditor({name:t}, d=>add(d)); }},'+ Neues Gericht'))];
   });
 }

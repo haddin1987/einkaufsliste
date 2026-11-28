@@ -34,7 +34,7 @@
       });
     });
     (S.dishes || []).forEach(function (d) {
-      m.set('dish:' + d.id, { name: d.name, ingr: (d.ingr || []).map(function (g) { return { name: g.name, qty: g.qty || '', cat: g.cat }; }) });
+      m.set('dish:' + d.id, { name: d.name, ingr: (d.ingr || []).map(function (g) { return { name: g.name, qty: g.qty || '', cat: g.cat }; }), eaten: d.eaten || {} });
     });
     (S.meals || []).forEach(function (x) {
       m.set('meal:' + x.id, { wk: x.wk || null, day: x.day, slot: x.slot == null ? null : x.slot, text: x.text, dishId: x.dishId || null, t: x.t || 0 });
