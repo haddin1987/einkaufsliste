@@ -40,6 +40,7 @@ main{flex:1;overflow-y:auto;padding:4px 16px 24px;-webkit-overflow-scrolling:tou
 .pick{width:100%;text-align:left;padding:13px 14px;cursor:pointer;font:inherit;color:inherit}
 .pick.cur{border-color:var(--accent)}
 .box{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--muted);display:grid;place-items:center;color:transparent;font-size:13px;font-weight:700}
+.by{flex:none;margin-left:auto;padding:0 4px 0 8px;font-size:12px;color:var(--muted);white-space:nowrap;max-width:7em;overflow:hidden;text-overflow:ellipsis}
 .row.done{opacity:.55}
 .row.done .box{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .row.done .nm{text-decoration:line-through}
@@ -74,6 +75,7 @@ nav button.on{background:var(--accent);border-color:var(--accent);color:var(--on
 .lbl{margin:16px 0 6px;color:var(--muted);font-size:14px;font-weight:600}
 .btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .btns button,.sh button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+.sheet input.name{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .sheet select{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .crow{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 14px;margin-bottom:6px}
 .crow .nm{flex:1}
@@ -229,6 +231,13 @@ const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2,9);
 let sync = null;
 const save = () => { store.save(S); if(sync) sync.touch(); };
+// Name dieses Geräts für „Wer hat was eingetragen“: selbst gewählt, sonst der Teil der E-Mail vor dem @
+function me(){
+  if(S.me) return S.me;
+  const u = sync && sync.getStatus().user, e = u && u.email ? u.email.split('@')[0] : '';
+  return e ? e.charAt(0).toUpperCase()+e.slice(1) : '';
+}
+const byOther = i => i.by && i.by.toLowerCase() !== me().toLowerCase();
 const mk = () => S.markets.find(m=>m.id===S.market) || S.markets[0];
 const orderFor = () => { const o = mk().order.filter(c=>S.cats.includes(c)); S.cats.forEach(c=>{ if(!o.includes(c)) o.push(c); }); return o; };
 
@@ -270,8 +279,9 @@ function addItem(name, cat, qty=''){
   name = name.trim(); if(!name) return false;
   const low = name.toLowerCase();
   const ex = S.items.find(i=>i.name.toLowerCase()===low);
-  if(ex){ if(ex.doneAt) ex.doneAt = null; if(qty) ex.qty = qty; }
-  else S.items.push({id:uid(), name, cat, qty, doneAt:null, t:Date.now()});
+  const by = me();
+  if(ex){ if(ex.doneAt){ ex.doneAt = null; if(by) ex.by = by; } if(qty) ex.qty = qty; }
+  else S.items.push(Object.assign({id:uid(), name, cat, qty, doneAt:null, t:Date.now()}, by ? {by} : {}));
   const hs = S.history.find(x=>x.name.toLowerCase()===low);
   if(hs){ hs.cat = cat; hs.last = Date.now(); hs.name = name; hs.qty = qty; hs.n = (hs.n||0)+1; }
   else S.history.push({name, cat, qty, last:Date.now(), n:1});
@@ -317,7 +327,7 @@ function renderGroups(main, L){
     main.append(h('section',{class:'grp'},
       h('h2',{},cat,h('span',{},its.filter(i=>!i.doneAt).length)),
       its.map(i=>h('div',{class:'row'+(i.doneAt?' done':'')},
-        h('button',{class:'main',onclick:()=>toggle(i)}, h('span',{class:'box'},'✓'), h('span',{class:'nm'},i.name,i.qty?h('span',{class:'qty'},i.qty):null)),
+        h('button',{class:'main',onclick:()=>toggle(i)}, h('span',{class:'box'},'✓'), h('span',{class:'nm'},i.name,i.qty?h('span',{class:'qty'},i.qty):null), byOther(i)?h('span',{class:'by',title:'Eingetragen von '+i.by},i.by):null),
         h('button',{class:'more','aria-label':'Kategorie ändern',onclick:()=>pickCat(i, L)},'⋯')))));
   }
 }
@@ -428,6 +438,7 @@ function pickCat(item, L=curList()){
   const ov = h('div',{class:'ov',onclick:e=>{ if(e.target===ov) ov.remove(); }});
   ov.append(h('div',{class:'sheet'},
     h('div',{class:'sh'}, h('h3',{},item.name), h('button',{onclick:()=>ov.remove()},'Abbrechen')),
+    item.id && item.by ? h('p',{class:'note'},'Eingetragen von '+item.by+(item.t>1e12 ? ' · '+new Date(item.t).toLocaleString('de-DE',{weekday:'short',day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr' : '')) : null,
     h('div',{class:'lbl'},'Menge'),
     h('div',{class:'newc'}, qin, h('button',{class:'btn',onclick:saveQty},'Speichern')),
     others.length ? h('div',{class:'lbl'},'In andere Liste verschieben') : null,
@@ -666,13 +677,13 @@ function addMeal(wk, day, dish, text, slot){
   if(dish && dish.ingr.length) askIngredients(dish); else toast('Eingetragen');
 }
 function addIngredients(list, ingr){
-  let added = 0, raised = 0; const t = Date.now();
+  let added = 0, raised = 0; const t = Date.now(), by = me();
   ingr.forEach((g,i)=>{
     const cat = S.cats.includes(g.cat) ? g.cat : 'Sonstiges';
     const ex = list.items.find(x=>low(x.name)===low(g.name));
     if(ex && !ex.doneAt){ ex.qty = sumQty(ex.qty, g.qty); raised++; }
-    else if(ex){ ex.doneAt = null; ex.qty = g.qty||''; added++; }
-    else { list.items.push({id:uid(), name:g.name, cat, qty:g.qty||'', doneAt:null, t:t+i}); added++; }
+    else if(ex){ ex.doneAt = null; ex.qty = g.qty||''; if(by) ex.by = by; added++; }
+    else { list.items.push(Object.assign({id:uid(), name:g.name, cat, qty:g.qty||'', doneAt:null, t:t+i}, by ? {by} : {})); added++; }
     const hs = list.history.find(x=>low(x.name)===low(g.name));
     if(hs){ hs.last = t; hs.n = (hs.n||0)+1; } else list.history.push({name:g.name, cat, qty:g.qty||'', last:t, n:1});
   });
@@ -825,6 +836,9 @@ function openSettings(){
     ov.replaceChildren(h('div',{class:'sheet'},
       h('div',{class:'sh'}, h('h3',{},'Einstellungen'), h('button',{onclick:close},'Fertig')),
       syncBlock(),
+      h('div',{class:'lbl'},'Dein Name (steht bei Artikeln, die du einträgst)'),
+      h('input',{type:'text',class:'name',value:S.me||'',placeholder:me()||'z. B. Anna',autocapitalize:'words',autocomplete:'off',maxlength:20,
+        onchange:e=>{ S.me = e.target.value.trim(); save(); toast(S.me ? 'Name: '+S.me : 'Name zurückgesetzt'); }}),
       h('div',{class:'lbl'},'Darstellung'),
       h('select',{onchange:e=>{ S.theme=e.target.value; save(); applyTheme(); }},
         [['auto','Automatisch (wie das Gerät)'],['light','Hell'],['dark','Dunkel']].map(([v,t])=>h('option',{value:v,selected:(S.theme||'auto')===v},t))),

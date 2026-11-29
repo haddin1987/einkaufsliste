@@ -27,7 +27,9 @@
     S.lists.forEach(function (l) {
       m.set('list:' + l.id, { name: l.name, ord: l.ord || 0 });
       l.items.forEach(function (i) {
-        m.set('item:' + l.id + ':' + i.id, { name: i.name, cat: i.cat, qty: i.qty || '', doneAt: i.doneAt || null, t: i.t || 0 });
+        var it = { name: i.name, cat: i.cat, qty: i.qty || '', doneAt: i.doneAt || null, t: i.t || 0 };
+        if (i.by) it.by = i.by; // wer den Artikel eingetragen hat (nur wenn bekannt, damit alte Einträge unverändert bleiben)
+        m.set('item:' + l.id + ':' + i.id, it);
       });
       l.history.forEach(function (x) {
         m.set('hist:' + l.id + ':' + x.name.toLowerCase(), { name: x.name, cat: x.cat, qty: x.qty || '', last: x.last || 0, n: x.n || 0 });
