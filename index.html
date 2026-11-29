@@ -340,11 +340,13 @@ function buildAdd(){
   const go = () => {
     const n = inp.value.trim(); if(!n) return;
     addItem(n, sel.value, qty.value.trim()); toast('„'+n+'“ hinzugefügt');
-    inp.value=''; qty.value=''; sel.value='Sonstiges'; render(); updateHeader(); inp.focus();
+    inp.value=''; qty.value=''; sel.value='Sonstiges'; manual=false; render(); updateHeader(); inp.focus();
   };
+  let manual = false; sel.addEventListener('change', ()=>{ manual = true; });
   inp.addEventListener('input', ()=>{
     const m = S.history.find(x=>x.name.toLowerCase()===inp.value.trim().toLowerCase());
     if(m && S.cats.includes(m.cat)) sel.value = m.cat;
+    else if(!manual) sel.value = (inp.value.trim() && guessCat(inp.value)) || 'Sonstiges';
     refreshChips();
   });
   inp.addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
@@ -506,6 +508,46 @@ function openSheet(build){
   const close = () => ov.remove();
   const draw = () => ov.replaceChildren(h('div',{class:'sheet'}, build(close, draw)));
   draw(); document.body.append(ov); return close;
+}
+// ---- Bibliothek: typische Artikel -> Standard-Kategorie (für neue Artikel) ----
+const LIB = {
+  'Obst & Gemüse': 'obst gemüse apfel äpfel birne birnen banane bananen orange orangen mandarine mandarinen clementine clementinen zitrone zitronen limette limetten grapefruit kiwi mango ananas melone wassermelone trauben weintrauben erdbeere erdbeeren himbeeren heidelbeeren blaubeeren johannisbeeren brombeeren beeren kirschen pfirsich pfirsiche nektarine nektarinen aprikosen pflaumen zwetschgen granatapfel avocado feigen rhabarber salat kopfsalat eisbergsalat feldsalat rucola spinat tomate tomaten kirschtomaten gurke gurken paprika zucchini aubergine karotte karotten möhre möhren kartoffel kartoffeln süßkartoffel zwiebel zwiebeln schalotten knoblauch lauch porree frühlingszwiebeln brokkoli broccoli blumenkohl kohl kohlrabi weißkohl rotkohl wirsing rosenkohl sellerie fenchel radieschen rettich kürbis champignons pilze kräuter petersilie schnittlauch basilikum dill koriander minze ingwer chili peperoni mais spargel mangold pastinaken sprossen bohnen',
+  'Brot & Backwaren': 'brot brötchen semmel semmeln weckle wecken baguette toast toastbrot brezel brezeln breze laugenbrezel laugenstangen croissant croissants hefezopf zopf fladenbrot tortilla tortillas wraps knäckebrot zwieback berliner krapfen muffins ciabatta bagel bagels kuchen',
+  'Milch & Kühlregal': 'milch vollmilch hafermilch sahne schlagsahne kochsahne schmand sauerrahm crème fraiche fraîche joghurt jogurt quark magerquark skyr butter margarine käse gouda emmentaler mozzarella parmesan feta hirtenkäse frischkäse camembert brie bergkäse raclette mascarpone ricotta halloumi pudding kefir buttermilch schinken salami wurst würstchen wienerle wiener leberkäse fleischkäse speck bacon kabanossi currywurst aufschnitt lyoner fleischwurst mortadella teig blätterteig pizzateig hefeteig spätzle maultaschen gnocchi tortellini flammkuchen tofu hummus actimel',
+  'Fleisch & Fisch': 'fleisch hackfleisch hack gehacktes rinderhack schnitzel steak steaks kotelett koteletts bauch schweinebauch braten gulasch hähnchen hähnchenbrust hähnchenschenkel hühnchen huhn putenbrust pute geschnetzeltes filet rinderfilet lachs fisch forelle garnelen shrimps bratwurst bratwürste rippchen spareribs lamm leber frikadellen',
+  'Tiefkühl': 'tiefkühl tk pizza pommes eis speiseeis fischstäbchen ofenfisch rahmspinat kroketten wedges curvers eiswürfel',
+  'Vorrat & Konserven': 'mehl weizenmehl dinkelmehl spätzlemehl zucker puderzucker vanillezucker salz pfeffer gewürz gewürze olivenöl rapsöl sonnenblumenöl kokosöl sesamöl essig nudeln spaghetti penne fusilli makkaroni lasagneplatten reis couscous bulgur quinoa linsen kichererbsen kidneybohnen haferflocken müsli cornflakes porridge marmelade konfitüre honig nutella aufstrich erdnussbutter ketchup mayo mayonnaise senf soße sauce brühe gemüsebrühe tomatenmark passata dosentomaten konserve thunfisch essiggurken oliven kapern backpulver hefe trockenhefe stärke speisestärke kakao kaffee tee eier röstzwiebeln backerbsen semmelbrösel paniermehl mandeln walnüsse rosinen pesto kokosmilch suppe',
+  'Süßes & Snacks': 'schokolade schoko chips pringles kekse keks gummibärchen gummibären fruchtgummi bonbons kaugummi nüsse erdnüsse pistazien cashews studentenfutter salzstangen salzbrezeln cracker riegel müsliriegel popcorn lakritz waffeln schokobreze schokobrezel pralinen flips erdnussflips süßigkeiten',
+  'Getränke': 'wasser mineralwasser sprudel saft apfelsaft orangensaft schorle apfelschorle cola limo limonade spezi fanta sprite eistee bier wein weißwein rotwein sekt prosecco radler energy kulmi almdudler sirup getränke',
+  'Drogerie': 'zahnpasta zahncreme zahnbürste zahnbürsten zahnseide mundspülung mundwasser shampoo spülung duschgel duschbad seife flüssigseife deo deodorant creme handcreme bodylotion lotion sonnencreme sonnenmilch rasierer rasierklingen rasiergel rasierschaum wattestäbchen wattepads watte tempos taschentücher feuchttücher einmaltücher binden tampons slipeinlagen windeln pflaster haargummis haarspray haargel schminke makeup mascara lippenstift nagellack vitamin vitamine magnesium zink tabletten kosmetik waschlappen nivea balea gesichtswasser',
+  'Haushalt': 'klopapier toilettenpapier küchenrolle küchenpapier müllbeutel müllsäcke biobeutel gefrierbeutel frischhaltefolie alufolie backpapier spüli spülmittel pril geschirrspüler tabs geschirrspültabs spülmaschinentabs klarspüler regeneriersalz waschmittel weichspüler feinwaschmittel hygienespüler reiniger allzweckreiniger badreiniger glasreiniger wc entkalker schwamm schwämme spülschwamm putzmittel lappen batterien glühbirne kerzen anzünder grillanzünder grillkohle servietten zahnstocher kaffeefilter rohrfrei bodenwischmittel fettlöser vorwaschspray fleckenspray'
+};
+const LIBM = new Map();
+Object.entries(LIB).forEach(([c,s])=>s.split(/\s+/).forEach(k=>{ if(k) LIBM.set(k,c); }));
+// Ganzes Wort > Wortende (Komposita: „Vollkornbrot“) > Wortanfang; bei Gleichstand längerer Begriff, dann späteres Wort
+function libCat(name){
+  let best = null, bs = -1;
+  low(name).split(/[\s\-\/(),.+&·]+/).filter(Boolean).forEach((w,i)=>{
+    for(const [k,c] of LIBM){
+      let kind = 0;
+      for(const f of [k, k+'n', k+'en', k+'e', k+'s']){
+        if(w===f){ kind = 3; break; }
+        if(k.length>=3 && w.endsWith(f)) kind = Math.max(kind, 2);
+        else if(k.length>=4 && w.startsWith(f)) kind = Math.max(kind, 1);
+      }
+      const sc = kind*1000 + k.length*10 + i;
+      if(kind && sc>bs){ bs = sc; best = c; }
+    }
+  });
+  if(!best) return null;
+  const cur = (S.catRen && S.catRen[best]) || best;
+  return S.cats.includes(cur) ? cur : null;
+}
+// Kategorie für einen Namen: eigener Verlauf/Gerichte zuerst, dann Bibliothek
+function guessCat(name){
+  const k = knownItems().get(low(name));
+  if(k && S.cats.includes(k.cat)) return k.cat;
+  return libCat(name);
 }
 function knownItems(){
   const m = new Map(), put = x => { if(x.name && !m.has(low(x.name))) m.set(low(x.name), {name:x.name, cat:x.cat}); };
@@ -724,7 +766,7 @@ function openDishEditor(dish, onSaved, onDeleted){
     const rowEls = rows.map((r,i)=>{
       const cs = h('select',{'aria-label':'Kategorie',onchange:e=>{ r.cat = e.target.value; }}, orderFor().map(c=>h('option',{value:c,selected:c===r.cat},c)));
       const ni = h('input',{type:'text',value:r.name,placeholder:'Zutat',list:'ingnames',autocomplete:'off',autocapitalize:'sentences',oninput:e=>{
-        r.name = e.target.value; const k = known.get(low(r.name)); if(k && S.cats.includes(k.cat)){ r.cat = k.cat; cs.value = k.cat; } }});
+        r.name = e.target.value; const k = known.get(low(r.name)); const c = k && S.cats.includes(k.cat) ? k.cat : libCat(r.name); if(c){ r.cat = c; cs.value = c; } }});
       const qi = h('input',{type:'text',value:r.qty,placeholder:'Menge',autocomplete:'off',oninput:e=>{ r.qty = e.target.value; }});
       return h('div',{class:'ingrow'}, h('div',{class:'ir1'}, ni, qi,
         h('button',{class:'x','aria-label':'Zutat entfernen',onclick:()=>{ rows.splice(i,1); draw(); }},'✕')), cs);
@@ -756,6 +798,10 @@ function renameCat(c){
   if(!n || n===c) return false;
   if(S.cats.includes(n)){ alert('Die Kategorie „'+n+'“ gibt es schon.'); return false; }
   const fix = x => { if(x.cat===c) x.cat = n; };
+  // Umbenennung merken, damit die Bibliothek weiter passt
+  const ren = S.catRen = S.catRen || {};
+  Object.keys(ren).forEach(k=>{ if(ren[k]===c) ren[k] = n; });
+  if(DEFAULT_CATS.includes(c) && !ren[c]) ren[c] = n;
   S.cats = S.cats.map(x=>x===c ? n : x);
   S.markets.forEach(m=>{ m.order = m.order.map(x=>x===c ? n : x); });
   S.lists.forEach(l=>{ l.items.forEach(fix); l.history.forEach(fix); });

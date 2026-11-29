@@ -20,7 +20,7 @@
 
   function snapshot(S) {
     var m = new Map();
-    m.set('cats', { cats: S.cats.slice() });
+    m.set('cats', { cats: S.cats.slice(), ren: S.catRen || {} });
     S.markets.forEach(function (mk) {
       m.set('market:' + mk.id, { name: mk.name, order: mk.order.slice() });
     });
@@ -60,6 +60,7 @@
       if (data && Array.isArray(data.cats)) {
         S.cats = data.cats.slice();
         if (S.cats.indexOf('Sonstiges') < 0) S.cats.push('Sonstiges');
+        if (data.ren) S.catRen = Object.assign({}, data.ren);
       }
       return;
     }
